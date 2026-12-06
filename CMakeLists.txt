@@ -43,6 +43,7 @@ add_executable(fallendice
     src/audio.cpp
     src/text_box.cpp
     src/grass_layer.cpp
+    src/grass_mask_tool.cpp
 )
 
 target_include_directories(fallendice PRIVATE src third_party)

@@ -3,6 +3,8 @@
 #include "SdlRenderer.hpp"
 #include "audio.hpp"
 #include "grass_layer.hpp"
+#include "grass_mask_tool.hpp"
+#include "grass_mask_tool.hpp"
 #include "image_to_cells.hpp"
 #include "text_box.hpp"
 
@@ -465,6 +467,32 @@ int runDialogueDemo(const char* path) {
     return 0;
 }
 
+int runMakeGrassMask(const char* inputPath) {
+    // `foo/bar/test.png` -> `foo/bar/test_grass_mask.png`.
+    std::string outputPath(inputPath);
+    const std::size_t slash = outputPath.find_last_of("/\\");
+    const std::size_t dot = outputPath.find_last_of('.');
+    if (dot != std::string::npos &&
+        (slash == std::string::npos || dot > slash)) {
+        outputPath.erase(dot);
+    }
+    outputPath += "_grass_mask.png";
+
+    std::string error;
+    int width = 0;
+    int height = 0;
+    if (!fd::writeGrassMask(inputPath, outputPath.c_str(), error, &width,
+                            &height)) {
+        std::fprintf(stderr, "Failed to write grass mask from '%s': %s\n",
+                     inputPath, error.c_str());
+        return 1;
+    }
+
+    std::fprintf(stderr, "Wrote grass mask %s (%dx%d)\n", outputPath.c_str(),
+                 width, height);
+    return 0;
+}
+
 int runAudioTest() {
     fd::Audio audio;
     if (!audio.init()) {
@@ -490,6 +518,9 @@ int main(int argc, char** argv) {
         const std::string_view argument = argv[1];
         if (argument == "--audio-test") {
             return runAudioTest();
+        }
+        if (argument == "--make-grass-mask") {
+            return runMakeGrassMask(argc > 2 ? argv[2] : "assets/art/test.png");
         }
         if (argument == "--test") {
             return runTestPattern();
