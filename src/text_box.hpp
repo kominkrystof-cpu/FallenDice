@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CellGrid.hpp"
+#include "audio.hpp"
 
 #include <cstddef>
 #include <random>
@@ -9,19 +10,19 @@
 
 namespace fd {
 
-class Audio;
-
 struct DialogueLine {
     std::string speaker;
     std::string text;
-    float pitchHz = 220.0f;
+    float pitchHz = 200.0f;
 };
 
 struct TextBoxOptions {
     float charsPerSecond = 30.0f;
-    float blipDurationMs = 60.0f;
-    float blipAmplitude = 0.5f;
-    float pitchJitter = 0.04f;
+    float blipDurationMs = 25.0f;
+    float blipAmplitude = 0.25f;
+    float pitchJitter = 0.08f;
+    int blipEveryNthChar = 1;
+    Waveform waveform = Waveform::Square;
 
     int maxBoxWidth = 100;
     int minBoxHeight = 5;
@@ -46,6 +47,7 @@ public:
     void advance(int gridWidth, int gridHeight);
     void draw(CellGrid& grid) const;
 
+    float blipDurationMs() const;
     bool revealing() const { return revealing_; }
     bool finished() const { return finished_; }
     std::size_t currentLine() const { return currentLine_; }
@@ -69,6 +71,7 @@ private:
     std::size_t currentLine_ = 0;
     float revealCount_ = 0.0f;
     std::size_t lastWhole_ = 0;
+    int blipCharCounter_ = 0;
     bool revealing_ = true;
     bool finished_ = false;
     std::mt19937 rng_{0x5EED1234u};

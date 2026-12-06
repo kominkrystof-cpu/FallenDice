@@ -8,6 +8,12 @@ struct ma_device;
 
 namespace fd {
 
+enum class Waveform {
+    Sine,
+    Square,
+    Triangle,
+};
+
 class Audio {
 public:
     Audio();
@@ -23,11 +29,12 @@ public:
     bool enabled() const { return enabled_; }
 
     // Pitch is in Hz, duration in milliseconds, amplitude is 0..1. Generates a
-    // short in-memory blip; no audio files or streaming are involved.
-    void playBlip(float pitchHz, float durationMs, float amplitude = 0.5f);
+    // short in-memory blip; no audio files or streaming are involved. A new
+    // blip replaces the previous one.
+    void playBlip(float pitchHz, float durationMs, float amplitude = 0.25f,
+                  Waveform waveform = Waveform::Square);
 
 private:
-    static constexpr int kMaxVoices = 8;
     static constexpr int kQueueSize = 64;
 
     struct Voice {
@@ -37,12 +44,14 @@ private:
         float remainingSamples = 0.0f;
         float totalSamples = 0.0f;
         float amplitude = 0.0f;
+        Waveform waveform = Waveform::Square;
     };
 
     struct BlipCommand {
         float pitchHz = 0.0f;
         float durationMs = 0.0f;
         float amplitude = 0.0f;
+        Waveform waveform = Waveform::Square;
     };
 
     void render(float* output, std::uint32_t frameCount);
@@ -53,7 +62,7 @@ private:
     bool enabled_ = false;
     int sampleRate_ = 48000;
 
-    std::array<Voice, kMaxVoices> voices_{};
+    Voice voice_{};
     std::array<BlipCommand, kQueueSize> queue_{};
     std::atomic<std::uint32_t> queueWrite_{0};
     std::atomic<std::uint32_t> queueRead_{0};

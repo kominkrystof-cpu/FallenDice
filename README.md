@@ -94,31 +94,39 @@ The demo dialogue lives in `runDialogueDemo()` in `src/main.cpp`. Each line has 
 speaker, text, and base pitch:
 
 ```cpp
-{"Wanderer", "You're late. The dice fell hours ago.", 260.0f}
+{"Wanderer", "You're late. The dice fell hours ago.", 420.0f}
 ```
 
 `TextBoxOptions` in `src/text_box.hpp` controls presentation:
 
 - `charsPerSecond` — typewriter speed (default 30).
-- `blipDurationMs` — length of each character blip (default 60).
-- `blipAmplitude` — peak volume of each character blip (default 0.5).
-- `pitchJitter` — random pitch variation per blip (default 0.04 = ±4%).
+- `blipDurationMs` — requested blip length (default 25 ms). It is clamped to at
+  most 80% of the current character interval, so blips do not overlap.
+- `blipAmplitude` — peak volume of each character blip (default 0.25).
+- `pitchJitter` — random pitch variation per blip (default 0.08 = ±8%).
+- `blipEveryNthChar` — play a blip every N eligible characters (default 1; set 2
+  if it is too busy).
+- `waveform` — `Waveform::Sine`, `Waveform::Square`, or `Waveform::Triangle`
+  (default `Square`).
 - `maxBoxWidth` / `minBoxHeight` — box size in cells.
 - `sideMargin` / `bottomMargin` — distance from the window edges.
 - `borderColor`, `boxColor`, `textColor`, `speakerColor` — palette.
 
-`Audio` synthesizes short sine blips in memory with miniaudio. It uses no audio
-files and keeps sound optional: when no real playback device is available the
-game continues silently. Blips default to 60 ms and a 0.5 peak amplitude;
-`--audio-test` uses the same voice path at 1.0 to check the output device.
-Pressing B in the dialogue demo plays a 100 ms, 0.8-amplitude blip through the
-same path.
+`Audio` synthesizes short blips in memory with miniaudio. It uses no audio files
+and keeps sound optional: when no real playback device is available the game
+continues silently. All blips share one text voice, so starting a new blip cuts
+off the previous one. The envelope has a 2 ms linear attack followed by a linear
+decay to zero, which keeps the start and end click-free. Spaces and punctuation
+(`. , ! ? ; :`) are silent.
+
+`--audio-test` plays a 1-second 440 Hz tone at full amplitude. Pressing B in the
+dialogue demo plays one normal blip through the same path.
 
 `Audio::init()` logs the chosen backend, device name, sample rate, format, and
 channel count to stderr. Any `ma_device_init()` or `ma_device_start()` failure is
 logged with the numeric `ma_result` and `ma_result_description()`; the game keeps
 running without sound. The audio callback is the only thread that touches the
-voice array; `playBlip()` communicates through a small atomic SPSC queue.
+voice; `playBlip()` communicates through a small atomic SPSC queue.
 
 ## Milestones
 

@@ -23,9 +23,18 @@ void TextBox::reset() {
     currentLine_ = 0;
     revealCount_ = 0.0f;
     lastWhole_ = 0;
+    blipCharCounter_ = 0;
     revealing_ = !lines_.empty();
     finished_ = lines_.empty();
     rng_.seed(0x5EED1234u);
+}
+
+float TextBox::blipDurationMs() const {
+    if (options_.charsPerSecond <= 0.0f) {
+        return options_.blipDurationMs;
+    }
+    const float intervalMs = 1000.0f / options_.charsPerSecond;
+    return std::min(options_.blipDurationMs, intervalMs * 0.8f);
 }
 
 std::vector<std::string> TextBox::wrapText(const std::string& text,
@@ -169,17 +178,27 @@ void TextBox::update(float dtSeconds, int gridWidth, int gridHeight,
         const float jitterAmount = std::max(0.0f, options_.pitchJitter);
         std::uniform_real_distribution<float> jitter(-jitterAmount,
                                                      jitterAmount);
+        const int everyNth = std::max(1, options_.blipEveryNthChar);
+        const float durationMs = blipDurationMs();
         int blips = 0;
         for (std::size_t index = lastWhole_; index < whole; ++index) {
-            if (layout.flatText[index] == ' ') {
-                continue;
-            }
             if (blips >= kMaxBlipsPerFrame) {
                 break;
             }
+            const char character = layout.flatText[index];
+            if (character == ' ' || character == '.' || character == ',' ||
+                character == '!' || character == '?' || character == ';' ||
+                character == ':') {
+                continue;
+            }
+            ++blipCharCounter_;
+            if (blipCharCounter_ < everyNth) {
+                continue;
+            }
+            blipCharCounter_ = 0;
             const float pitch = line.pitchHz * (1.0f + jitter(rng_));
-            audio.playBlip(pitch, options_.blipDurationMs,
-                           options_.blipAmplitude);
+            audio.playBlip(pitch, durationMs, options_.blipAmplitude,
+                           options_.waveform);
             ++blips;
         }
         lastWhole_ = whole;
@@ -209,6 +228,7 @@ void TextBox::advance(int gridWidth, int gridHeight) {
         ++currentLine_;
         revealCount_ = 0.0f;
         lastWhole_ = 0;
+        blipCharCounter_ = 0;
         revealing_ = true;
         finished_ = false;
     } else {

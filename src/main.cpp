@@ -334,20 +334,22 @@ int runDialogueDemo(const char* path) {
 
     fd::TextBoxOptions textOptions;
     textOptions.charsPerSecond = 30.0f;
-    textOptions.blipDurationMs = 60.0f;
-    textOptions.blipAmplitude = 0.5f;
-    textOptions.pitchJitter = 0.04f;
+    textOptions.blipDurationMs = 25.0f;
+    textOptions.blipAmplitude = 0.25f;
+    textOptions.pitchJitter = 0.08f;
+    textOptions.blipEveryNthChar = 1;
+    textOptions.waveform = fd::Waveform::Square;
     textOptions.maxBoxWidth = 100;
     textOptions.minBoxHeight = 6;
 
     fd::TextBox textBox(textOptions);
     textBox.setLines({
         {"", "The old gate creaks open. Cold wind carries the smell of rain and rust.",
-         140.0f},
+         200.0f},
         {"", "A small figure waits beneath the broken arch, watching you.",
-         165.0f},
-        {"Wanderer", "You're late. The dice fell hours ago.", 260.0f},
-        {"", "She turns and walks into the dark. You follow.", 220.0f},
+         200.0f},
+        {"Wanderer", "You're late. The dice fell hours ago.", 420.0f},
+        {"", "She turns and walks into the dark. You follow.", 200.0f},
     });
 
     fd::CellGrid background;
@@ -387,10 +389,13 @@ int runDialogueDemo(const char* path) {
             textBox.advance(grid.width(), grid.height());
         }
         if (input.debugBlip) {
+            const float durationMs = textBox.blipDurationMs();
             std::fprintf(stderr,
-                         "Dialogue demo: B pressed; playBlip(440 Hz, 100 ms, "
-                         "0.8)\n");
-            audio.playBlip(440.0f, 100.0f, 0.8f);
+                         "Dialogue demo: B pressed; normal blip 420 Hz, %.1f "
+                         "ms, amplitude %.2f\n",
+                         durationMs, textOptions.blipAmplitude);
+            audio.playBlip(420.0f, durationMs, textOptions.blipAmplitude,
+                           textOptions.waveform);
         }
         textBox.update(frameSeconds, grid.width(), grid.height(), audio);
         textBox.draw(grid);

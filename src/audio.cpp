@@ -31,12 +31,12 @@
 namespace fd {
 namespace {
 
-constexpr float kPi = 3.14159265358979323846f;
 constexpr float kTwoPi = 6.28318530717958647692f;
 constexpr float kMinPitchHz = 40.0f;
 constexpr float kMaxPitchHz = 4000.0f;
-constexpr float kMinDurationMs = 40.0f;
+constexpr float kMinDurationMs = 5.0f;
 constexpr float kMaxDurationMs = 1000.0f;
+constexpr float kAttackMs = 2.0f;
 
 } // namespace
 
@@ -136,7 +136,8 @@ void Audio::shutdown() {
     initialized_ = false;
 }
 
-void Audio::playBlip(float pitchHz, float durationMs, float amplitude) {
+void Audio::playBlip(float pitchHz, float durationMs, float amplitude,
+                     Waveform waveform) {
     if (!enabled_ || pitchHz <= 0.0f || durationMs <= 0.0f ||
         amplitude <= 0.0f) {
         return;
@@ -153,37 +154,23 @@ void Audio::playBlip(float pitchHz, float durationMs, float amplitude) {
     command.durationMs =
         std::clamp(durationMs, kMinDurationMs, kMaxDurationMs);
     command.amplitude = std::clamp(amplitude, 0.0f, 1.0f);
+    command.waveform = waveform;
 
     queue_[write % static_cast<std::uint32_t>(kQueueSize)] = command;
     queueWrite_.store(write + 1, std::memory_order_release);
 }
 
 void Audio::startVoice(const BlipCommand& command) {
-    Voice* voice = nullptr;
-    for (Voice& candidate : voices_) {
-        if (!candidate.active) {
-            voice = &candidate;
-            break;
-        }
-    }
-    if (voice == nullptr) {
-        voice = &voices_[0];
-        for (Voice& candidate : voices_) {
-            if (candidate.remainingSamples < voice->remainingSamples) {
-                voice = &candidate;
-            }
-        }
-    }
-
-    voice->active = true;
-    voice->phase = 0.0f;
-    voice->phaseIncrement =
+    voice_.active = true;
+    voice_.phase = 0.0f;
+    voice_.phaseIncrement =
         command.pitchHz / static_cast<float>(sampleRate_);
-    voice->totalSamples =
+    voice_.totalSamples =
         std::max(1.0f, command.durationMs * 0.001f *
                            static_cast<float>(sampleRate_));
-    voice->remainingSamples = voice->totalSamples;
-    voice->amplitude = command.amplitude;
+    voice_.remainingSamples = voice_.totalSamples;
+    voice_.amplitude = command.amplitude;
+    voice_.waveform = command.waveform;
 }
 
 void Audio::render(float* output, std::uint32_t frameCount) {
@@ -198,25 +185,46 @@ void Audio::render(float* output, std::uint32_t frameCount) {
     for (std::uint32_t frame = 0; frame < frameCount; ++frame) {
         float sample = 0.0f;
 
-        for (Voice& voice : voices_) {
-            if (!voice.active) {
-                continue;
+        if (voice_.active) {
+            const float total = voice_.totalSamples;
+            const float attackSamples =
+                std::min(kAttackMs * 0.001f * static_cast<float>(sampleRate_),
+                         total * 0.5f);
+            const float decaySamples = total - attackSamples;
+            const float elapsed = total - voice_.remainingSamples;
+
+            float envelope = 0.0f;
+            if (elapsed < attackSamples) {
+                envelope = attackSamples > 0.0f ? elapsed / attackSamples : 1.0f;
+            } else {
+                const float decayRemaining = voice_.remainingSamples - 1.0f;
+                envelope = decaySamples > 0.0f ? decayRemaining / decaySamples
+                                               : 0.0f;
+            }
+            envelope = std::clamp(envelope, 0.0f, 1.0f);
+
+            float wave = 0.0f;
+            switch (voice_.waveform) {
+            case Waveform::Sine:
+                wave = std::sin(voice_.phase * kTwoPi);
+                break;
+            case Waveform::Square:
+                wave = voice_.phase < 0.5f ? 1.0f : -1.0f;
+                break;
+            case Waveform::Triangle:
+                wave = 1.0f - 4.0f * std::fabs(voice_.phase - 0.5f);
+                break;
             }
 
-            const float progress =
-                std::clamp(1.0f - voice.remainingSamples / voice.totalSamples,
-                           0.0f, 1.0f);
-            const float envelope = std::sin(kPi * progress);
-            sample += std::sin(voice.phase * kTwoPi) * envelope *
-                      voice.amplitude;
+            sample = wave * envelope * voice_.amplitude;
 
-            voice.phase += voice.phaseIncrement;
-            if (voice.phase >= 1.0f) {
-                voice.phase -= std::floor(voice.phase);
+            voice_.phase += voice_.phaseIncrement;
+            if (voice_.phase >= 1.0f) {
+                voice_.phase -= std::floor(voice_.phase);
             }
-            voice.remainingSamples -= 1.0f;
-            if (voice.remainingSamples <= 0.0f) {
-                voice.active = false;
+            voice_.remainingSamples -= 1.0f;
+            if (voice_.remainingSamples <= 0.0f) {
+                voice_.active = false;
             }
         }
 
