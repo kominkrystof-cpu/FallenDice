@@ -16,6 +16,12 @@ struct InputState {
     bool quit = false;
     bool advance = false;
     bool debugBlip = false;
+
+    // Mouse position in grid cells, updated when the pointer moves inside the
+    // window. mouseMoved is true only on the frame the position changed.
+    bool mouseMoved = false;
+    int mouseCellX = -1;
+    int mouseCellY = -1;
 };
 
 class Renderer {
@@ -27,7 +33,8 @@ public:
 
     // Polls one frame of input. quit is true when the user asks to close the
     // window; advance is true on the frame SPACE or ENTER is pressed;
-    // debugBlip is true on the frame B is pressed.
+    // debugBlip is true on the frame B is pressed; mouseMoved is true on the
+    // frame the pointer moved inside the window, with its cell coordinates.
     virtual InputState pollEvents() = 0;
 
     virtual void draw(const CellGrid& grid) = 0;

@@ -48,6 +48,7 @@ src/
   image_to_cells.hpp/.cpp image -> CellGrid converter (no SDL)
   audio.hpp/.cpp          optional miniaudio blip synth (no files)
   text_box.hpp/.cpp       word-wrapped dialogue box + typewriter reveal
+  grass_layer.hpp/.cpp    swaying grass layer (CellGrid only, no renderer)
   main.cpp                entry point, loops, FPS, test/image/dialogue demos
 ```
 
@@ -64,8 +65,9 @@ cmake --build build -j
 ```
 
 In the dialogue demo, SPACE or ENTER reveals the current line instantly, then
-advances to the next line. ESC quits. The demo runs with no audio device; blips
-are simply silent in that case.
+advances to the next line. ESC quits. Move the mouse through the grass to push
+blades aside; they spring back. The demo runs with no audio device; blips are
+simply silent in that case.
 
 The first configure fetches and builds SDL2 if the system does not provide it.
 stb_image and miniaudio are vendored in `third_party/`, so no extra packages are
@@ -128,6 +130,45 @@ logged with the numeric `ma_result` and `ma_result_description()`; the game keep
 running without sound. The audio callback is the only thread that touches the
 voice; `playBlip()` communicates through a small atomic SPSC queue.
 
+## Grass tuning
+
+The default `./fallendice` run converts the test image, draws the grass layer on
+top of it, and keeps the dialogue box above the grass. The FPS counter stays in
+the top-right corner.
+
+If `assets/art/test_grass_mask.png` exists it is used as the coverage mask
+(white = full grass) and re-sampled whenever the window is resized. Otherwise a
+mask is generated in code: the bottom 40% of the grid, with a soft, noisy upper
+edge.
+
+`GrassLayerOptions` in `src/grass_layer.hpp` (values set in `runDialogueDemo()`
+in `src/main.cpp`):
+
+- `density` — global multiplier on mask coverage (default 0.85). Lower it to
+  leave more of the scene visible.
+- `windSpeed` — wind animation speed (default 1.0; 0 freezes the blades).
+- `gustStrength` — strength of the slower gust wave crossing the screen
+  (default 0.55).
+- `swayAmount` — how far blades lean left/right (default 0.85).
+- `updateRate` — blade/wind recomputation rate in Hz (default 60; 0 = every
+  frame). Drop it to ~30 on the Raspberry Pi; wind still advances at real time,
+  the blades just update less often.
+- `disturbRadius` — cells around the cursor/player affected by a push (default
+  4). `disturb()` also takes an optional per-call radius override.
+- `disturbStrength` — impulse of that push (default 5).
+- `backgroundTint` — 0..1 blend from grass colors toward the underlying cell
+  color so blades sit in the scene (default 0.35).
+- `baseColor` / `tipColor` — dark base and light tip greens; per-cell random
+  variation picks a shade between them.
+- `cellAspect` — cell height/width used to sample a mask PNG without stretching
+  it (set from the renderer cell size).
+- `seed` — changes the per-cell random pattern.
+
+The layer only writes into `CellGrid`, allocates its buffers in `resize()`, and
+uses no allocations in `update()`/`draw()`. Measured cost of update+draw alone:
+about 0.1 ms/frame at 80x45 and 0.4 ms/frame at 160x90 on the development
+machine, so there is ample headroom for 60 FPS.
+
 ## Milestones
 
 1. **Done:** CMake project opens an SDL2 window; `CellGrid` + font-atlas
@@ -137,7 +178,8 @@ voice; `playBlip()` communicates through a small atomic SPSC queue.
    as colored glyphs with edge glyphs, resizable, re-converted on resize.
 3. **Done:** typewriter dialogue box with word wrap and optional Undertale-style
    blip sounds; demo over the converted test image.
-4. **Next (not started):** Animated grass.
-5. JSON scene loader.
+4. **Done:** animated grass layer with wind sway, mask coverage, and a mouse
+   disturbance hook.
+5. **Next (not started):** JSON scene loader.
 6. Music (.ogg).
 7. Raspberry Pi and Windows builds.

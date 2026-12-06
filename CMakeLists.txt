@@ -42,6 +42,7 @@ add_executable(fallendice
     src/SdlRenderer.cpp
     src/audio.cpp
     src/text_box.cpp
+    src/grass_layer.cpp
 )
 
 target_include_directories(fallendice PRIVATE src third_party)

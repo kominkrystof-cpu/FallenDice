@@ -145,6 +145,22 @@ public:
             }
         }
         updateGridSize();
+
+        int mouseX = 0;
+        int mouseY = 0;
+        SDL_GetMouseState(&mouseX, &mouseY);
+        const bool insideWindow =
+            window_ != nullptr && SDL_GetMouseFocus() == window_;
+        if (insideWindow && (mouseX != lastMouseX_ || mouseY != lastMouseY_)) {
+            input.mouseMoved = true;
+            lastMouseX_ = mouseX;
+            lastMouseY_ = mouseY;
+        }
+        if (insideWindow) {
+            input.mouseCellX = mouseX / cellWidth_;
+            input.mouseCellY = mouseY / cellHeight_;
+        }
+
         input.quit = !running_;
         return input;
     }
@@ -299,6 +315,8 @@ private:
 
     bool sdlInitialized_ = false;
     bool running_ = true;
+    int lastMouseX_ = -1;
+    int lastMouseY_ = -1;
 
     std::vector<SDL_Vertex> bgVertices_;
     std::vector<int> bgIndices_;

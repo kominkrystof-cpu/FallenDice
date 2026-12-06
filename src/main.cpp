@@ -2,6 +2,7 @@
 #include "Renderer.hpp"
 #include "SdlRenderer.hpp"
 #include "audio.hpp"
+#include "grass_layer.hpp"
 #include "image_to_cells.hpp"
 #include "text_box.hpp"
 
@@ -311,7 +312,7 @@ int runDialogueDemo(const char* path) {
     auto renderer = fd::makeSdlRenderer();
 
     fd::RendererOptions options;
-    options.title = "FallenDice - Milestone 3";
+    options.title = "FallenDice - Milestone 4";
     options.windowWidth = 1280;
     options.windowHeight = 720;
     options.cellWidth = 8;
@@ -352,11 +353,44 @@ int runDialogueDemo(const char* path) {
         {"", "She turns and walks into the dark. You follow.", 200.0f},
     });
 
+    fd::GrassLayerOptions grassOptions;
+    grassOptions.density = 0.85f;
+    grassOptions.windSpeed = 1.0f;
+    grassOptions.gustStrength = 0.55f;
+    grassOptions.swayAmount = 0.85f;
+    grassOptions.updateRate = 60.0f;
+    grassOptions.disturbRadius = 4.0f;
+    grassOptions.disturbStrength = 5.0f;
+    grassOptions.backgroundTint = 0.35f;
+    grassOptions.cellAspect = static_cast<float>(options.cellHeight) /
+                              static_cast<float>(options.cellWidth);
+    grassOptions.baseColor = fd::Color{18, 62, 28, 255};
+    grassOptions.tipColor = fd::Color{126, 214, 96, 255};
+
+    fd::GrassLayer grass;
+    grass.configure(grassOptions);
+    {
+        fd::Image mask;
+        std::string maskError;
+        constexpr const char* kMaskPath = "assets/art/test_grass_mask.png";
+        if (fd::loadImage(kMaskPath, mask, maskError)) {
+            grass.setMask(mask);
+            std::fprintf(stderr, "Grass mask: %s (%dx%d)\n", kMaskPath,
+                         mask.width, mask.height);
+        } else {
+            std::fprintf(stderr,
+                         "Grass mask: %s unavailable (%s); using generated "
+                         "bottom-field mask\n",
+                         kMaskPath, maskError.c_str());
+        }
+    }
+
     fd::CellGrid background;
     fd::CellGrid grid;
     int lastGridWidth = -1;
     int lastGridHeight = -1;
 
+    double smoothedFps = 0.0;
     Uint64 previousCounter = SDL_GetPerformanceCounter();
     const double counterFrequency =
         static_cast<double>(SDL_GetPerformanceFrequency());
@@ -368,23 +402,37 @@ int runDialogueDemo(const char* path) {
         }
 
         const Uint64 now = SDL_GetPerformanceCounter();
-        const float frameSeconds = std::clamp(
-            static_cast<float>((now - previousCounter) / counterFrequency),
-            0.0f, 0.1f);
+        const double rawFrameSeconds =
+            (now - previousCounter) / counterFrequency;
+        const float frameSeconds =
+            std::clamp(static_cast<float>(rawFrameSeconds), 0.0f, 0.1f);
         previousCounter = now;
+
+        const double instantFps =
+            rawFrameSeconds > 0.0 ? 1.0 / rawFrameSeconds : 0.0;
+        smoothedFps = smoothedFps == 0.0
+                          ? instantFps
+                          : smoothedFps + (instantFps - smoothedFps) * 0.1;
 
         const int gridWidth = renderer->gridWidth();
         const int gridHeight = renderer->gridHeight();
         if (gridWidth != lastGridWidth || gridHeight != lastGridHeight) {
             background =
                 fd::imageToCells(image, gridWidth, gridHeight, conversion);
+            grass.resize(gridWidth, gridHeight);
             lastGridWidth = gridWidth;
             lastGridHeight = gridHeight;
             std::fprintf(stderr, "Converted to %dx%d cells\n", gridWidth,
                          gridHeight);
         }
 
+        if (input.mouseMoved) {
+            grass.disturb(input.mouseCellX, input.mouseCellY);
+        }
+        grass.update(frameSeconds);
+
         grid = background;
+        grass.draw(grid);
         if (input.advance) {
             textBox.advance(grid.width(), grid.height());
         }
@@ -399,6 +447,14 @@ int runDialogueDemo(const char* path) {
         }
         textBox.update(frameSeconds, grid.width(), grid.height(), audio);
         textBox.draw(grid);
+
+        char stats[64];
+        std::snprintf(stats, sizeof(stats), "FPS %5.1f  %dx%d", smoothedFps,
+                      grid.width(), grid.height());
+        const int statsX =
+            grid.width() - static_cast<int>(std::strlen(stats)) - 1;
+        grid.drawText(statsX, 0, stats, fd::Color{255, 255, 255, 255},
+                      fd::Color{0, 0, 0, 220});
 
         renderer->draw(grid);
         renderer->present();
