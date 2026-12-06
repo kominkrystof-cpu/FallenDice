@@ -135,12 +135,18 @@ public:
             } else if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
                 const SDL_Keycode key = event.key.keysym.sym;
                 if (key == SDLK_ESCAPE) {
-                    running_ = false;
+                    input.escape = true;
                 } else if (key == SDLK_SPACE || key == SDLK_RETURN ||
                            key == SDLK_KP_ENTER) {
                     input.advance = true;
                 } else if (key == SDLK_b) {
                     input.debugBlip = true;
+                } else if (key == SDLK_UP || key == SDLK_w) {
+                    input.up = true;
+                } else if (key == SDLK_DOWN || key == SDLK_s) {
+                    input.down = true;
+                } else if (key == SDLK_j) {
+                    input.journalToggle = true;
                 }
             }
         }

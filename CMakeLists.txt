@@ -44,6 +44,8 @@ add_executable(fallendice
     src/text_box.cpp
     src/grass_layer.cpp
     src/grass_mask_tool.cpp
+    src/story.cpp
+    src/story_player.cpp
 )
 
 target_include_directories(fallendice PRIVATE src third_party)

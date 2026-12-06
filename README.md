@@ -37,9 +37,13 @@ with animated grass, dense shading, and 60+ FPS.
 README.md                 project guide (this file)
 AGENTS.md                 short agent note pointing here
 CMakeLists.txt
-assets/art/test.png       sample scene for the image and dialogue demos
+assets/art/test.png       sample scene for the demos and the story
+assets/art/test_grass_mask.png  grass coverage mask for that scene
+assets/story/story.json   story entry point (speakers, start, chapters)
+assets/story/ch1.json     chapter 1 scenes
 third_party/stb_image.h   vendored image loader (v2.34)
 third_party/miniaudio.h   vendored audio backend (v0.11.26)
+third_party/json.hpp      vendored nlohmann/json (v3.11.3, single header)
 src/
   CellGrid.hpp/.cpp       core cell buffer (no SDL dependency)
   Renderer.hpp            backend interface + options + input state
@@ -47,9 +51,12 @@ src/
   Font8x8.hpp             embedded public-domain 8x8 bitmap font
   image_to_cells.hpp/.cpp image -> CellGrid converter (no SDL)
   audio.hpp/.cpp          optional miniaudio blip synth (no files)
-  text_box.hpp/.cpp       word-wrapped dialogue box + typewriter reveal
+  text_box.hpp/.cpp       word-wrapped dialogue box, typewriter, choices
   grass_layer.hpp/.cpp    swaying grass layer (CellGrid only, no renderer)
-  main.cpp                entry point, loops, FPS, test/image/dialogue demos
+  grass_mask_tool.hpp/.cpp  --make-grass-mask (mask trace + PNG writer)
+  story.hpp/.cpp          story model: chapters, scenes, conditions, loader
+  story_player.hpp/.cpp   playback: choices, journal, fades, chapter cards
+  main.cpp                entry point, loops, FPS, demo modes
 ```
 
 ## Build and run (Linux)
@@ -57,17 +64,23 @@ src/
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./build/fallendice                        # dialogue demo over the test image
-./build/fallendice --demo-text [png]      # same, optional background image
+./build/fallendice                        # play assets/story/story.json
+./build/fallendice --story [json]         # play another story file
+./build/fallendice --check-story [json]   # validate the story and exit
+./build/fallendice --make-grass-mask assets/art/test.png  # write a mask PNG
+./build/fallendice --demo-text [png]      # hardcoded dialogue + audio demo
 ./build/fallendice --test                 # animated test pattern
 ./build/fallendice --audio-test           # 440 Hz tone for 1 second, then exit
 ./build/fallendice assets/art/test.png    # image-to-ASCII demo
 ```
 
-In the dialogue demo, SPACE or ENTER reveals the current line instantly, then
-advances to the next line. ESC quits. Move the mouse through the grass to push
-blades aside; they spring back. The demo runs with no audio device; blips are
-simply silent in that case.
+In the story: SPACE or ENTER finishes revealing the current line, then advances
+to the next one. At a choice list, W/S or the up/down arrows move the `>`
+marker and SPACE or ENTER confirms; choices whose conditions fail are hidden. J
+opens the journal overlay, and J or ESC closes it. ESC closes the journal or
+quits. Move the mouse through the grass to push blades aside; they spring back.
+Blips are silent when no audio device exists. The other modes keep the same
+controls they had (SPACE/ENTER advance, ESC quits).
 
 The first configure fetches and builds SDL2 if the system does not provide it.
 stb_image and miniaudio are vendored in `third_party/`, so no extra packages are
@@ -92,8 +105,9 @@ window size changes.
 
 ## Dialogue and audio tuning
 
-The demo dialogue lives in `runDialogueDemo()` in `src/main.cpp`. Each line has a
-speaker, text, and base pitch:
+The hardcoded demo dialogue (used by `--demo-text`, not by the story) lives in
+`runDialogueDemo()` in `src/main.cpp`. Each line has a speaker, text, and base
+pitch:
 
 ```cpp
 {"Wanderer", "You're late. The dice fell hours ago.", 420.0f}
@@ -169,6 +183,105 @@ uses no allocations in `update()`/`draw()`. Measured cost of update+draw alone:
 about 0.1 ms/frame at 80x45 and 0.4 ms/frame at 160x90 on the development
 machine, so there is ample headroom for 60 FPS.
 
+## Story format
+
+`assets/story/story.json` is the entry point; `--story <file>` plays another one.
+Nothing about the story is hardcoded in C++ — the player only knows this format.
+
+```json
+{
+  "speakers": { "Narrator": 175, "Wanderer": 420 },
+  "start": "gate",
+  "chapters": [
+    { "id": "ch1", "file": "ch1.json", "title": "The Old Gate" },
+    { "id": "ch2", "file": "ch2.json", "title": "Below the Gate" }
+  ]
+}
+```
+
+- `speakers` — speaker name to blip pitch in Hz (unknown speakers use 200 Hz).
+- `start` — the first scene, as `"scene"` (searched in the first chapter) or
+  `"chapter:scene"`.
+- `chapters` — ordered list. `file` is resolved relative to `story.json` and
+  holds `{ "scenes": { ... } }`; an entry may instead carry inline `"scenes"`.
+  A story can also skip `chapters` and put `"scenes"` at the top level, in which
+  case scene ids are bare.
+
+Every scene is addressed as `chapterId:sceneId`. When a scene belongs to a
+different chapter than the previous one, the game fades out, shows a short title
+card with the chapter number and title, and fades the new scene in.
+
+A chapter file looks like this:
+
+```json
+{
+  "scenes": {
+    "gate": {
+      "background": "assets/art/test.png",
+      "grass_mask": "assets/art/test_grass_mask.png",
+      "lines": [
+        { "speaker": "Wanderer", "text": "You're late." }
+      ],
+      "on_enter": {
+        "set": { "visited_gate": true },
+        "journal": "The gate smells of rust."
+      },
+      "choices": [
+        {
+          "text": "Pick up the lantern",
+          "goto": "courtyard",
+          "requires": { "flag": "has_lantern", "==": false },
+          "set": { "has_lantern": true, "trust_wanderer": "+1" },
+          "journal": "A brass lantern, still warm."
+        },
+        { "text": "Walk on", "goto": "courtyard" }
+      ]
+    },
+    "road": {
+      "background": "assets/art/test.png",
+      "lines": [ "You walk back down the road." ],
+      "goto": "ch2:stairs"
+    }
+  }
+}
+```
+
+Scene fields:
+
+- `background` — PNG path, resolved from the working directory (usually the repo
+  root). Re-converted when the window is resized.
+- `grass_mask` — optional PNG; white = full grass. Falls back to the generated
+  bottom-of-screen mask when absent.
+- `lines` — shown one at a time through the typewriter box. `speaker` is
+  optional, and a bare string is accepted as a narrator line.
+- `choices` — drawn inside the text box after the last line. `text` and `goto`
+  are required; `requires`, `set`, and `journal` are optional. Choices whose
+  `requires` fails are hidden.
+- `on_enter` — applied when the scene is entered: `set` flags and append one
+  `journal` entry.
+- `goto` — target for a scene without choices. A scene with no choices and no
+  `goto` ends the story.
+
+A `goto` of `"scene"` stays in the current chapter; `"chapter:scene"` crosses
+chapters.
+
+Conditions in `requires` (and inside `on_enter`/choices):
+
+- `{ "flag": "has_lantern" }` — flag set / non-zero.
+- `{ "flag": "trust", ">=": 2 }` — also `>`, `<=`, `<`, `==`, `!=`.
+- `{ "not": <condition> }`, `{ "all": [ ... ] }`, `{ "any": [ ... ] }`.
+
+Flag values in `set`: `true`/`false`, an integer (absolute), or `"+1"` /
+`"-2"` (relative to the current value).
+
+Flags and the journal live for the whole run, so they carry across chapters; the
+journal is shown with J. Neither is saved to disk yet.
+
+`--check-story` validates the story without opening a window: JSON syntax,
+chapter files, duplicate scene ids, unknown `goto` targets, missing background
+or grass images, and unknown speakers. Errors print to stderr and exit non-zero;
+warnings (missing `grass_mask`, scenes without a background) do not.
+
 ## Milestones
 
 1. **Done:** CMake project opens an SDL2 window; `CellGrid` + font-atlas
@@ -180,6 +293,8 @@ machine, so there is ample headroom for 60 FPS.
    blip sounds; demo over the converted test image.
 4. **Done:** animated grass layer with wind sway, mask coverage, and a mouse
    disturbance hook.
-5. **Next (not started):** JSON scene loader.
-6. Music (.ogg).
+5. **Done:** data-driven story from JSON: chapters, scenes, typewriter
+   dialogue, conditional choices, flags, a journal overlay, fades and chapter
+   title cards.
+6. **Next:** music (.ogg).
 7. Raspberry Pi and Windows builds.

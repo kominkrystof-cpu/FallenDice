@@ -6,6 +6,7 @@
 #include "grass_mask_tool.hpp"
 #include "grass_mask_tool.hpp"
 #include "image_to_cells.hpp"
+#include "story_player.hpp"
 #include "text_box.hpp"
 
 #include <SDL.h>
@@ -131,6 +132,22 @@ void drawInfoPanel(fd::CellGrid& grid) {
     drawCentered(grid, top + 8, "press ESC to quit", {150, 150, 170, 255}, bg);
 }
 
+fd::GrassLayerOptions defaultGrassOptions(float cellAspect) {
+    fd::GrassLayerOptions options;
+    options.density = 0.85f;
+    options.windSpeed = 1.0f;
+    options.gustStrength = 0.55f;
+    options.swayAmount = 0.85f;
+    options.updateRate = 60.0f;
+    options.disturbRadius = 4.0f;
+    options.disturbStrength = 5.0f;
+    options.backgroundTint = 0.35f;
+    options.cellAspect = cellAspect;
+    options.baseColor = fd::Color{18, 62, 28, 255};
+    options.tipColor = fd::Color{126, 214, 96, 255};
+    return options;
+}
+
 void drawTestPattern(fd::CellGrid& grid, double seconds) {
     if (grid.empty()) {
         return;
@@ -203,7 +220,7 @@ int runTestPattern() {
 
     while (true) {
         const fd::InputState input = renderer->pollEvents();
-        if (input.quit) {
+        if (input.quit || input.escape) {
             break;
         }
 
@@ -279,7 +296,7 @@ int runImageDemo(const char* path) {
 
     while (true) {
         const fd::InputState input = renderer->pollEvents();
-        if (input.quit) {
+        if (input.quit || input.escape) {
             break;
         }
 
@@ -355,19 +372,9 @@ int runDialogueDemo(const char* path) {
         {"", "She turns and walks into the dark. You follow.", 200.0f},
     });
 
-    fd::GrassLayerOptions grassOptions;
-    grassOptions.density = 0.85f;
-    grassOptions.windSpeed = 1.0f;
-    grassOptions.gustStrength = 0.55f;
-    grassOptions.swayAmount = 0.85f;
-    grassOptions.updateRate = 60.0f;
-    grassOptions.disturbRadius = 4.0f;
-    grassOptions.disturbStrength = 5.0f;
-    grassOptions.backgroundTint = 0.35f;
-    grassOptions.cellAspect = static_cast<float>(options.cellHeight) /
-                              static_cast<float>(options.cellWidth);
-    grassOptions.baseColor = fd::Color{18, 62, 28, 255};
-    grassOptions.tipColor = fd::Color{126, 214, 96, 255};
+    fd::GrassLayerOptions grassOptions = defaultGrassOptions(
+        static_cast<float>(options.cellHeight) /
+        static_cast<float>(options.cellWidth));
 
     fd::GrassLayer grass;
     grass.configure(grassOptions);
@@ -399,7 +406,7 @@ int runDialogueDemo(const char* path) {
 
     while (true) {
         const fd::InputState input = renderer->pollEvents();
-        if (input.quit) {
+        if (input.quit || input.escape) {
             break;
         }
 
@@ -449,6 +456,123 @@ int runDialogueDemo(const char* path) {
         }
         textBox.update(frameSeconds, grid.width(), grid.height(), audio);
         textBox.draw(grid);
+
+        char stats[64];
+        std::snprintf(stats, sizeof(stats), "FPS %5.1f  %dx%d", smoothedFps,
+                      grid.width(), grid.height());
+        const int statsX =
+            grid.width() - static_cast<int>(std::strlen(stats)) - 1;
+        grid.drawText(statsX, 0, stats, fd::Color{255, 255, 255, 255},
+                      fd::Color{0, 0, 0, 220});
+
+        renderer->draw(grid);
+        renderer->present();
+    }
+
+    audio.shutdown();
+    renderer->shutdown();
+    return 0;
+}
+
+int runCheckStory(const char* path) {
+    fd::Story story;
+    const bool ok = story.load(path);
+    for (const std::string& message : story.messages()) {
+        std::fprintf(stderr, "story: %s\n", message.c_str());
+    }
+    std::fprintf(stderr,
+                 "story: %s: %zu scenes, %zu chapters, %d error(s), %d "
+                 "warning(s)\n",
+                 path, story.scenes().size(), story.chapters().size(),
+                 story.errorCount(), story.warningCount());
+    if (!ok) {
+        std::fprintf(stderr, "Story check failed.\n");
+        return 1;
+    }
+    std::fprintf(stderr, "Story check passed.\n");
+    return 0;
+}
+
+int runStory(const char* path) {
+    auto renderer = fd::makeSdlRenderer();
+
+    fd::RendererOptions options;
+    options.title = "FallenDice - Milestone 5";
+    options.windowWidth = 1280;
+    options.windowHeight = 720;
+    options.cellWidth = 8;
+    options.cellHeight = 16;
+
+    if (!renderer->init(options)) {
+        return 1;
+    }
+
+    fd::Audio audio;
+    audio.init();
+
+    fd::StoryPlayer::Options playerOptions;
+    playerOptions.textBox.charsPerSecond = 30.0f;
+    playerOptions.textBox.blipDurationMs = 25.0f;
+    playerOptions.textBox.blipAmplitude = 0.25f;
+    playerOptions.textBox.pitchJitter = 0.08f;
+    playerOptions.textBox.blipEveryNthChar = 1;
+    playerOptions.textBox.waveform = fd::Waveform::Square;
+    playerOptions.textBox.maxBoxWidth = 100;
+    playerOptions.textBox.minBoxHeight = 6;
+    playerOptions.conversion.cellAspect = static_cast<float>(options.cellHeight) /
+                                         static_cast<float>(options.cellWidth);
+    playerOptions.grass = defaultGrassOptions(playerOptions.conversion.cellAspect);
+    playerOptions.fadeSeconds = 0.30f;
+    playerOptions.titleCardSeconds = 2.2f;
+
+    fd::StoryPlayer player;
+    if (!player.load(path, playerOptions)) {
+        audio.shutdown();
+        renderer->shutdown();
+        return 1;
+    }
+
+    fd::CellGrid grid;
+    int lastGridWidth = -1;
+    int lastGridHeight = -1;
+
+    double smoothedFps = 0.0;
+    Uint64 previousCounter = SDL_GetPerformanceCounter();
+    const double counterFrequency =
+        static_cast<double>(SDL_GetPerformanceFrequency());
+
+    while (true) {
+        const fd::InputState input = renderer->pollEvents();
+        if (input.quit || player.quitRequested()) {
+            break;
+        }
+
+        const Uint64 now = SDL_GetPerformanceCounter();
+        const double rawFrameSeconds =
+            (now - previousCounter) / counterFrequency;
+        const float frameSeconds =
+            std::clamp(static_cast<float>(rawFrameSeconds), 0.0f, 0.1f);
+        previousCounter = now;
+
+        const double instantFps =
+            rawFrameSeconds > 0.0 ? 1.0 / rawFrameSeconds : 0.0;
+        smoothedFps = smoothedFps == 0.0
+                          ? instantFps
+                          : smoothedFps + (instantFps - smoothedFps) * 0.1;
+
+        const int gridWidth = renderer->gridWidth();
+        const int gridHeight = renderer->gridHeight();
+        if (gridWidth != lastGridWidth || gridHeight != lastGridHeight) {
+            grid.resize(gridWidth, gridHeight);
+            player.resize(gridWidth, gridHeight);
+            lastGridWidth = gridWidth;
+            lastGridHeight = gridHeight;
+            std::fprintf(stderr, "Converted to %dx%d cells\n", gridWidth,
+                         gridHeight);
+        }
+
+        player.update(input, frameSeconds, audio);
+        player.draw(grid);
 
         char stats[64];
         std::snprintf(stats, sizeof(stats), "FPS %5.1f  %dx%d", smoothedFps,
@@ -519,6 +643,13 @@ int main(int argc, char** argv) {
         if (argument == "--audio-test") {
             return runAudioTest();
         }
+        if (argument == "--check-story") {
+            return runCheckStory(argc > 2 ? argv[2]
+                                          : "assets/story/story.json");
+        }
+        if (argument == "--story") {
+            return runStory(argc > 2 ? argv[2] : "assets/story/story.json");
+        }
         if (argument == "--make-grass-mask") {
             return runMakeGrassMask(argc > 2 ? argv[2] : "assets/art/test.png");
         }
@@ -530,5 +661,5 @@ int main(int argc, char** argv) {
         }
         return runImageDemo(argv[1]);
     }
-    return runDialogueDemo("assets/art/test.png");
+    return runStory("assets/story/story.json");
 }

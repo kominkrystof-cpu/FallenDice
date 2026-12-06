@@ -1,0 +1,54 @@
+{
+  "scenes": {
+    "stairs": {
+      "background": "assets/art/test.png",
+      "grass_mask": "assets/art/test_grass_mask.png",
+      "on_enter": {
+        "journal": "Stone steps go down under the gate. The air tastes of iron."
+      },
+      "lines": [
+        {
+          "speaker": "Narrator",
+          "text": "The steps are worn smooth in the middle, as if a great many people came down them and never came back up."
+        },
+        {
+          "speaker": "Narrator",
+          "text": "Somewhere below, something small and hard is rolling to a stop."
+        }
+      ],
+      "choices": [
+        {
+          "text": "Light the lantern and go down",
+          "goto": "dice_hall",
+          "requires": { "flag": "has_lantern" },
+          "set": { "saw_the_hall": true },
+          "journal": "By lantern light the stairs were scratched with tally marks. Forty-one of them."
+        },
+        {
+          "text": "Feel your way down in the dark",
+          "goto": "dice_hall",
+          "set": { "saw_the_hall": true }
+        }
+      ]
+    },
+
+    "dice_hall": {
+      "background": "assets/art/test.png",
+      "grass_mask": "assets/art/test_grass_mask.png",
+      "lines": [
+        {
+          "speaker": "Narrator",
+          "text": "A wide hall opens at the bottom of the stair. Grass grows between the flagstones, which should not be possible this far underground."
+        },
+        {
+          "speaker": "Keeper",
+          "text": "Two dice, thrown by hands you cannot see. Everyone who comes down here throws them once."
+        },
+        {
+          "speaker": "Narrator",
+          "text": "You kneel in the grass. The dice are already showing the numbers they will show forever."
+        }
+      ]
+    }
+  }
+}

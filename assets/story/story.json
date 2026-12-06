@@ -1,0 +1,14 @@
+{
+  "speakers": {
+    "Narrator": 175,
+    "Wanderer": 420,
+    "Keeper": 300
+  },
+
+  "start": "gate",
+
+  "chapters": [
+    { "id": "ch1", "file": "ch1.json", "title": "The Old Gate" },
+    { "id": "ch2", "file": "ch2.json", "title": "Below the Gate" }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "scenes": {
+    "gate": {
+      "background": "assets/art/test.png",
+      "grass_mask": "assets/art/test_grass_mask.png",
+      "lines": [
+        {
+          "speaker": "Narrator",
+          "text": "The old gate creaks open. Cold wind carries the smell of rain and rust."
+        },
+        {
+          "speaker": "Narrator",
+          "text": "Beyond the arch a hillside of tall grass moves against the wind, as if something is walking through it."
+        },
+        {
+          "speaker": "Wanderer",
+          "text": "You're late. The dice fell hours ago."
+        }
+      ],
+      "choices": [
+        { "text": "Step through the gate", "goto": "courtyard" },
+        { "text": "Turn back to the road", "goto": "road_end" }
+      ]
+    },
+
+    "courtyard": {
+      "background": "assets/art/test.png",
+      "grass_mask": "assets/art/test_grass_mask.png",
+      "on_enter": {
+        "set": { "visited_courtyard": true },
+        "journal": "The courtyard behind the gate smells of wet stone and pine."
+      },
+      "lines": [
+        {
+          "speaker": "Narrator",
+          "text": "A cottage leans against the wall, one window still lit. A path curls past it into the trees."
+        },
+        {
+          "speaker": "Narrator",
+          "text": "Something brass glints in the grass at the edge of the path."
+        }
+      ],
+      "choices": [
+        {
+          "text": "Pick up the lantern",
+          "goto": "gate_inside",
+          "requires": { "flag": "has_lantern", "==": false },
+          "set": { "has_lantern": true, "trust_wanderer": "+1" },
+          "journal": "A brass lantern. The glass is warm, though nobody lit it."
+        },
+        { "text": "Leave it and follow the path", "goto": "gate_inside" }
+      ]
+    },
+
+    "gate_inside": {
+      "background": "assets/art/test.png",
+      "grass_mask": "assets/art/test_grass_mask.png",
+      "lines": [
+        {
+          "speaker": "Wanderer",
+          "text": "The gate closes behind you. There is a stair under the arch that was not there a moment ago."
+        },
+        {
+          "speaker": "Narrator",
+          "text": "The wanderer does not follow. She only watches, and waits for you to choose."
+        }
+      ],
+      "goto": "ch2:stairs"
+    },
+
+    "road_end": {
+      "background": "assets/art/test.png",
+      "grass_mask": "assets/art/test_grass_mask.png",
+      "lines": [
+        {
+          "speaker": "Narrator",
+          "text": "You walk back down the road, and the gate is gone before you reach the bottom of the hill."
+        },
+        {
+          "speaker": "Narrator",
+          "text": "The dice fall for someone else tonight."
+        }
+      ]
+    }
+  }
+}

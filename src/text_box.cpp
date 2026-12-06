@@ -19,7 +19,27 @@ void TextBox::setLines(std::vector<DialogueLine> lines) {
     reset();
 }
 
+void TextBox::setChoices(std::vector<std::string> choices) {
+    choices_ = std::move(choices);
+    choiceIndex_ = 0;
+}
+
+void TextBox::clearChoices() {
+    choices_.clear();
+    choiceIndex_ = 0;
+}
+
+void TextBox::moveChoice(int delta) {
+    if (choices_.empty()) {
+        return;
+    }
+    const int count = static_cast<int>(choices_.size());
+    choiceIndex_ = ((choiceIndex_ + delta) % count + count) % count;
+}
+
 void TextBox::reset() {
+    choices_.clear();
+    choiceIndex_ = 0;
     currentLine_ = 0;
     revealCount_ = 0.0f;
     lastWhole_ = 0;
@@ -99,8 +119,8 @@ std::vector<std::string> TextBox::wrapText(const std::string& text,
 
 TextBox::Layout TextBox::buildLayout(int gridWidth, int gridHeight) const {
     Layout layout;
-    if (lines_.empty() || gridWidth <= 0 || gridHeight <= 0 ||
-        currentLine_ >= lines_.size()) {
+    const bool hasLine = !lines_.empty() && currentLine_ < lines_.size();
+    if ((!hasLine && choices_.empty()) || gridWidth <= 0 || gridHeight <= 0) {
         return layout;
     }
 
@@ -121,7 +141,17 @@ TextBox::Layout TextBox::buildLayout(int gridWidth, int gridHeight) const {
         maxLines = std::max(maxLines, static_cast<int>(wrapped.size()));
     }
 
-    int boxHeight = std::max(maxLines + 2, options_.minBoxHeight);
+    // Choices sit one blank row below the current line's text.
+    int choiceRows = 0;
+    if (!choices_.empty()) {
+        for (const std::string& choice : choices_) {
+            choiceRows += static_cast<int>(
+                wrapText(choice, std::max(1, innerWidth - 2)).size());
+        }
+        choiceRows += 1;
+    }
+
+    int boxHeight = std::max(maxLines + choiceRows + 2, options_.minBoxHeight);
     const int bottomMargin = std::max(0, options_.bottomMargin);
     int top = gridHeight - boxHeight - bottomMargin;
     if (top < 0) {
@@ -139,9 +169,15 @@ TextBox::Layout TextBox::buildLayout(int gridWidth, int gridHeight) const {
     layout.innerWidth = innerWidth;
     layout.left = (gridWidth - boxWidth) / 2;
     layout.top = top;
-    layout.wrappedLines = wrapText(lines_[currentLine_].text, innerWidth);
-    for (const std::string& line : layout.wrappedLines) {
-        layout.flatText += line;
+    if (hasLine) {
+        layout.wrappedLines = wrapText(lines_[currentLine_].text, innerWidth);
+        for (const std::string& line : layout.wrappedLines) {
+            layout.flatText += line;
+        }
+    }
+    for (const std::string& choice : choices_) {
+        layout.choiceLines.push_back(
+            wrapText(choice, std::max(1, innerWidth - 2)));
     }
     return layout;
 }
@@ -237,7 +273,7 @@ void TextBox::advance(int gridWidth, int gridHeight) {
 }
 
 void TextBox::draw(CellGrid& grid) const {
-    if (lines_.empty() || grid.empty()) {
+    if ((lines_.empty() && choices_.empty()) || grid.empty()) {
         return;
     }
 
@@ -275,7 +311,9 @@ void TextBox::draw(CellGrid& grid) const {
              layout.top + layout.boxHeight - 1, '+', options_.borderColor,
              options_.boxColor);
 
-    const DialogueLine& line = lines_[currentLine_];
+    const bool hasLine = !lines_.empty() && currentLine_ < lines_.size();
+    const DialogueLine& line =
+        hasLine ? lines_[currentLine_] : DialogueLine{};
     if (!line.speaker.empty() && layout.boxWidth > 6) {
         std::string label = "[" + line.speaker + "]";
         const int maxLabelWidth = layout.boxWidth - 4;
@@ -308,6 +346,42 @@ void TextBox::draw(CellGrid& grid) const {
         ++row;
         if (remaining == 0) {
             break;
+        }
+    }
+
+    if (layout.choiceLines.empty()) {
+        return;
+    }
+
+    const int bottomRow = layout.top + layout.boxHeight - 2;
+    int choiceRow = layout.top + 1 +
+                    static_cast<int>(layout.wrappedLines.size()) + 1;
+    for (std::size_t choiceIndex = 0;
+         choiceIndex < layout.choiceLines.size(); ++choiceIndex) {
+        const bool selected = static_cast<int>(choiceIndex) == choiceIndex_;
+        const Color color = selected ? options_.choiceSelectedColor
+                                     : options_.choiceColor;
+        const auto& wrapped = layout.choiceLines[choiceIndex];
+        for (std::size_t rowIndex = 0; rowIndex < wrapped.size(); ++rowIndex) {
+            if (choiceRow > bottomRow) {
+                return;
+            }
+            if (rowIndex == 0) {
+                grid.put(layout.left + 2, choiceRow, selected ? '>' : ' ',
+                         color, options_.boxColor);
+            }
+            const int indent = 2 + (rowIndex == 0 ? 2 : 0);
+            const std::string& rowText = wrapped[rowIndex];
+            for (std::size_t index = 0; index < rowText.size(); ++index) {
+                const int x = layout.left + indent + static_cast<int>(index);
+                if (x >= layout.left + layout.boxWidth - 1) {
+                    break;
+                }
+                grid.put(x, choiceRow,
+                         static_cast<unsigned char>(rowText[index]), color,
+                         options_.boxColor);
+            }
+            ++choiceRow;
         }
     }
 }

@@ -17,6 +17,13 @@ struct InputState {
     bool advance = false;
     bool debugBlip = false;
 
+    // Menu / overlay keys. escape is a plain ESC press; the story player uses
+    // it to close the journal before treating it as a quit request.
+    bool up = false;
+    bool down = false;
+    bool journalToggle = false;
+    bool escape = false;
+
     // Mouse position in grid cells, updated when the pointer moves inside the
     // window. mouseMoved is true only on the frame the position changed.
     bool mouseMoved = false;
@@ -35,6 +42,8 @@ public:
     // window; advance is true on the frame SPACE or ENTER is pressed;
     // debugBlip is true on the frame B is pressed; mouseMoved is true on the
     // frame the pointer moved inside the window, with its cell coordinates.
+    // up/down come from the arrow keys or W/S, journalToggle from J, and
+    // escape from ESC.
     virtual InputState pollEvents() = 0;
 
     virtual void draw(const CellGrid& grid) = 0;

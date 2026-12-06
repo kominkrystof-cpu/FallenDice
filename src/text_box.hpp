@@ -33,6 +33,10 @@ struct TextBoxOptions {
     Color boxColor{10, 10, 18, 255};
     Color textColor{235, 235, 240, 255};
     Color speakerColor{255, 210, 100, 255};
+
+    // Choice list drawn inside the box below the current line.
+    Color choiceColor{185, 195, 210, 255};
+    Color choiceSelectedColor{255, 230, 140, 255};
 };
 
 class TextBox {
@@ -42,6 +46,15 @@ public:
 
     void setLines(std::vector<DialogueLine> lines);
     void reset();
+
+    // Options shown under the current line, one per entry, with a ">" marker on
+    // the selected one. The box grows to fit them.
+    void setChoices(std::vector<std::string> choices);
+    void clearChoices();
+    void moveChoice(int delta);
+    bool hasChoices() const { return !choices_.empty(); }
+    int choiceIndex() const { return choiceIndex_; }
+    int choiceCount() const { return static_cast<int>(choices_.size()); }
 
     void update(float dtSeconds, int gridWidth, int gridHeight, Audio& audio);
     void advance(int gridWidth, int gridHeight);
@@ -55,6 +68,7 @@ public:
 private:
     struct Layout {
         std::vector<std::string> wrappedLines;
+        std::vector<std::vector<std::string>> choiceLines;
         std::string flatText;
         int boxWidth = 0;
         int boxHeight = 0;
@@ -68,6 +82,8 @@ private:
 
     TextBoxOptions options_{};
     std::vector<DialogueLine> lines_;
+    std::vector<std::string> choices_;
+    int choiceIndex_ = 0;
     std::size_t currentLine_ = 0;
     float revealCount_ = 0.0f;
     std::size_t lastWhole_ = 0;
