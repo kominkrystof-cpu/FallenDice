@@ -38,10 +38,11 @@ endif()
 add_executable(fallendice
     src/main.cpp
     src/CellGrid.cpp
+    src/image_to_cells.cpp
     src/SdlRenderer.cpp
 )
 
-target_include_directories(fallendice PRIVATE src)
+target_include_directories(fallendice PRIVATE src third_party)
 target_compile_definitions(fallendice PRIVATE SDL_MAIN_HANDLED)
 
 if(TARGET SDL2::SDL2)

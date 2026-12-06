@@ -1,6 +1,7 @@
 #include "CellGrid.hpp"
 #include "Renderer.hpp"
 #include "SdlRenderer.hpp"
+#include "image_to_cells.hpp"
 
 #include <SDL.h>
 
@@ -10,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -113,11 +115,11 @@ void drawInfoPanel(fd::CellGrid& grid) {
         grid.put(left + x, top + 3, '-', divider, bg);
     }
 
-    drawCentered(grid, top + 4, "Milestone 1 - CellGrid + font-atlas renderer",
+    drawCentered(grid, top + 4, "Milestone 2 - CellGrid + image-to-cells",
                  {220, 220, 230, 255}, bg);
     drawCentered(grid, top + 5, "Every cell: glyph + foreground + background",
                  {190, 230, 200, 255}, bg);
-    drawCentered(grid, top + 6, "resizable window - 60+ FPS target",
+    drawCentered(grid, top + 6, "run: fallendice assets/art/test.png",
                  {190, 230, 200, 255}, bg);
     drawCentered(grid, top + 8, "press ESC to quit", {150, 150, 170, 255}, bg);
 }
@@ -168,13 +170,11 @@ void drawTestPattern(fd::CellGrid& grid, double seconds) {
                   {8, 8, 14, 255});
 }
 
-} // namespace
-
-int main(int, char**) {
+int runTestPattern() {
     auto renderer = fd::makeSdlRenderer();
 
     fd::RendererOptions options;
-    options.title = "FallenDice - Milestone 1";
+    options.title = "FallenDice - Milestone 2";
     options.windowWidth = 1280;
     options.windowHeight = 720;
     options.cellWidth = 16;
@@ -232,4 +232,63 @@ int main(int, char**) {
 
     renderer->shutdown();
     return 0;
+}
+
+int runImageDemo(const char* path) {
+    fd::Image image;
+    std::string error;
+    if (!fd::loadImage(path, image, error)) {
+        std::fprintf(stderr, "Failed to load image '%s': %s\n", path,
+                     error.c_str());
+        return 1;
+    }
+    std::fprintf(stderr, "Loaded %s (%dx%d)\n", path, image.width, image.height);
+
+    auto renderer = fd::makeSdlRenderer();
+
+    fd::RendererOptions options;
+    options.title = "FallenDice - Image Demo";
+    options.windowWidth = 1280;
+    options.windowHeight = 720;
+    options.cellWidth = 8;
+    options.cellHeight = 16;
+
+    if (!renderer->init(options)) {
+        return 1;
+    }
+
+    fd::ImageToCellsOptions conversion;
+    conversion.cellAspect = static_cast<float>(options.cellHeight) /
+                            static_cast<float>(options.cellWidth);
+
+    fd::CellGrid grid;
+    int lastGridWidth = -1;
+    int lastGridHeight = -1;
+
+    while (renderer->pollEvents()) {
+        const int gridWidth = renderer->gridWidth();
+        const int gridHeight = renderer->gridHeight();
+        if (gridWidth != lastGridWidth || gridHeight != lastGridHeight) {
+            grid = fd::imageToCells(image, gridWidth, gridHeight, conversion);
+            lastGridWidth = gridWidth;
+            lastGridHeight = gridHeight;
+            std::fprintf(stderr, "Converted to %dx%d cells\n", gridWidth,
+                         gridHeight);
+        }
+
+        renderer->draw(grid);
+        renderer->present();
+    }
+
+    renderer->shutdown();
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc > 1) {
+        return runImageDemo(argv[1]);
+    }
+    return runTestPattern();
 }
