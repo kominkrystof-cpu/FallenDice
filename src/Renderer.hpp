@@ -1,0 +1,34 @@
+#pragma once
+
+#include "CellGrid.hpp"
+
+namespace fd {
+
+struct RendererOptions {
+    const char* title = "FallenDice";
+    int windowWidth = 1280;
+    int windowHeight = 720;
+    int cellWidth = 16;
+    int cellHeight = 16;
+};
+
+class Renderer {
+public:
+    virtual ~Renderer() = default;
+
+    virtual bool init(const RendererOptions& options) = 0;
+    virtual void shutdown() = 0;
+
+    // Returns false when the user asks to quit.
+    virtual bool pollEvents() = 0;
+
+    virtual void draw(const CellGrid& grid) = 0;
+    virtual void present() = 0;
+
+    // Current drawable size in cells. Backends update this as their window or
+    // terminal changes size.
+    virtual int gridWidth() const = 0;
+    virtual int gridHeight() const = 0;
+};
+
+} // namespace fd

@@ -1,0 +1,235 @@
+#include "CellGrid.hpp"
+#include "Renderer.hpp"
+#include "SdlRenderer.hpp"
+
+#include <SDL.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <string_view>
+
+namespace {
+
+constexpr const char* kGlyphRamp = " .:-=+*#%@";
+
+fd::Color hsv(float hueDegrees, float saturation, float value,
+              std::uint8_t alpha = 255) {
+    float hue = std::fmod(hueDegrees, 360.0f);
+    if (hue < 0.0f) {
+        hue += 360.0f;
+    }
+
+    const float chroma = value * saturation;
+    const float section = hue / 60.0f;
+    const float secondary =
+        chroma * (1.0f - std::fabs(std::fmod(section, 2.0f) - 1.0f));
+    const float match = value - chroma;
+
+    float red = 0.0f;
+    float green = 0.0f;
+    float blue = 0.0f;
+    switch (static_cast<int>(section)) {
+    case 0:
+        red = chroma;
+        green = secondary;
+        break;
+    case 1:
+        red = secondary;
+        green = chroma;
+        break;
+    case 2:
+        green = chroma;
+        blue = secondary;
+        break;
+    case 3:
+        green = secondary;
+        blue = chroma;
+        break;
+    case 4:
+        red = secondary;
+        blue = chroma;
+        break;
+    default:
+        red = chroma;
+        blue = secondary;
+        break;
+    }
+
+    const auto channel = [match](float part) {
+        return static_cast<std::uint8_t>(
+            std::clamp((part + match) * 255.0f + 0.5f, 0.0f, 255.0f));
+    };
+    return fd::Color{channel(red), channel(green), channel(blue), alpha};
+}
+
+void drawCentered(fd::CellGrid& grid, int y, std::string_view text, fd::Color fg,
+                  fd::Color bg) {
+    const int x = (grid.width() - static_cast<int>(text.size())) / 2;
+    grid.drawText(x, y, text, fg, bg);
+}
+
+void drawInfoPanel(fd::CellGrid& grid) {
+    const int panelWidth = std::min(grid.width() - 4, 64);
+    const int panelHeight = 10;
+    if (panelWidth < 48 || grid.height() < panelHeight + 4) {
+        return;
+    }
+
+    const int left = (grid.width() - panelWidth) / 2;
+    const int top = (grid.height() - panelHeight) / 2;
+
+    const fd::Color bg{10, 10, 18, 255};
+    const fd::Color border{70, 190, 180, 255};
+    const fd::Color divider{40, 80, 90, 255};
+
+    for (int y = 0; y < panelHeight; ++y) {
+        for (int x = 0; x < panelWidth; ++x) {
+            grid.put(left + x, top + y, ' ', border, bg);
+        }
+    }
+
+    for (int x = 1; x < panelWidth - 1; ++x) {
+        grid.put(left + x, top, '-', border, bg);
+        grid.put(left + x, top + panelHeight - 1, '-', border, bg);
+    }
+    for (int y = 1; y < panelHeight - 1; ++y) {
+        grid.put(left, top + y, '|', border, bg);
+        grid.put(left + panelWidth - 1, top + y, '|', border, bg);
+    }
+    grid.put(left, top, '+', border, bg);
+    grid.put(left + panelWidth - 1, top, '+', border, bg);
+    grid.put(left, top + panelHeight - 1, '+', border, bg);
+    grid.put(left + panelWidth - 1, top + panelHeight - 1, '+', border, bg);
+
+    drawCentered(grid, top + 1, "F A L L E N D I C E", {255, 205, 90, 255}, bg);
+    drawCentered(grid, top + 2, "a story-driven ASCII RPG", {140, 210, 255, 255},
+                 bg);
+
+    for (int x = 1; x < panelWidth - 1; ++x) {
+        grid.put(left + x, top + 3, '-', divider, bg);
+    }
+
+    drawCentered(grid, top + 4, "Milestone 1 - CellGrid + font-atlas renderer",
+                 {220, 220, 230, 255}, bg);
+    drawCentered(grid, top + 5, "Every cell: glyph + foreground + background",
+                 {190, 230, 200, 255}, bg);
+    drawCentered(grid, top + 6, "resizable window - 60+ FPS target",
+                 {190, 230, 200, 255}, bg);
+    drawCentered(grid, top + 8, "press ESC to quit", {150, 150, 170, 255}, bg);
+}
+
+void drawTestPattern(fd::CellGrid& grid, double seconds) {
+    if (grid.empty()) {
+        return;
+    }
+
+    const int width = grid.width();
+    const int height = grid.height();
+    const float time = static_cast<float>(seconds);
+
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const float wave = std::sin(x * 0.16f + time * 1.1f) +
+                               std::sin(y * 0.21f - time * 1.4f) +
+                               std::sin((x + y) * 0.09f + time * 0.7f);
+            const float value = std::clamp((wave + 3.0f) / 6.0f, 0.0f, 1.0f);
+            const float hue = x * 3.5f + y * 2.5f + time * 30.0f;
+
+            const fd::Color bg = hsv(hue, 0.65f, 0.05f + 0.12f * value);
+            const fd::Color fg = hsv(hue + 160.0f, 0.8f, 0.55f + 0.4f * value);
+            const int rampIndex =
+                std::clamp(static_cast<int>(value * 9.0f), 0, 9);
+            const std::uint32_t glyph =
+                value < 0.10f ? ' ' : static_cast<unsigned char>(kGlyphRamp[rampIndex]);
+
+            grid.put(x, y, glyph, fg, bg);
+        }
+    }
+
+    for (int x = 0; x < width; ++x) {
+        const float hue = static_cast<float>(x) * 360.0f /
+                          static_cast<float>(std::max(1, width));
+        const fd::Color bg = hsv(hue, 0.9f, 0.85f);
+        const fd::Color fg = hsv(hue + 180.0f, 1.0f, 1.0f);
+        grid.put(x, 0, static_cast<unsigned char>(kGlyphRamp[(x * 3) % 10]), fg,
+                 bg);
+    }
+
+    drawInfoPanel(grid);
+
+    constexpr std::string_view footer =
+        "ESC quit  |  resize window  |  cell = glyph + fg + bg";
+    const int footerX = (width - static_cast<int>(footer.size())) / 2;
+    grid.drawText(footerX, height - 1, footer, {200, 200, 210, 255},
+                  {8, 8, 14, 255});
+}
+
+} // namespace
+
+int main(int, char**) {
+    auto renderer = fd::makeSdlRenderer();
+
+    fd::RendererOptions options;
+    options.title = "FallenDice - Milestone 1";
+    options.windowWidth = 1280;
+    options.windowHeight = 720;
+    options.cellWidth = 16;
+    options.cellHeight = 16;
+
+    if (!renderer->init(options)) {
+        return 1;
+    }
+
+    fd::CellGrid grid;
+    int lastGridWidth = 0;
+    int lastGridHeight = 0;
+
+    double smoothedFps = 0.0;
+    double elapsedSeconds = 0.0;
+    Uint64 previousCounter = SDL_GetPerformanceCounter();
+    const double counterFrequency =
+        static_cast<double>(SDL_GetPerformanceFrequency());
+
+    while (renderer->pollEvents()) {
+        const Uint64 now = SDL_GetPerformanceCounter();
+        double frameSeconds = (now - previousCounter) / counterFrequency;
+        previousCounter = now;
+        if (frameSeconds <= 0.0) {
+            frameSeconds = 1.0 / counterFrequency;
+        }
+
+        elapsedSeconds += frameSeconds;
+        const double instantFps = 1.0 / frameSeconds;
+        smoothedFps = smoothedFps == 0.0
+                          ? instantFps
+                          : smoothedFps + (instantFps - smoothedFps) * 0.1;
+
+        const int gridWidth = renderer->gridWidth();
+        const int gridHeight = renderer->gridHeight();
+        if (gridWidth != lastGridWidth || gridHeight != lastGridHeight) {
+            grid.resize(gridWidth, gridHeight);
+            lastGridWidth = gridWidth;
+            lastGridHeight = gridHeight;
+        }
+
+        drawTestPattern(grid, elapsedSeconds);
+
+        char stats[64];
+        std::snprintf(stats, sizeof(stats), "FPS %5.1f  %dx%d", smoothedFps,
+                      grid.width(), grid.height());
+        const int statsX =
+            grid.width() - static_cast<int>(std::strlen(stats)) - 1;
+        grid.drawText(statsX, 0, stats, fd::Color{255, 255, 255, 255},
+                      fd::Color{0, 0, 0, 220});
+
+        renderer->draw(grid);
+        renderer->present();
+    }
+
+    renderer->shutdown();
+    return 0;
+}
