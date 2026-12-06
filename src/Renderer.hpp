@@ -10,6 +10,10 @@ struct RendererOptions {
     int windowHeight = 720;
     int cellWidth = 16;
     int cellHeight = 16;
+
+    // Off only for profiling; the game normally presents in sync with the
+    // display.
+    bool vsync = true;
 };
 
 struct InputState {

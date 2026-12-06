@@ -4,7 +4,6 @@
 #include "audio.hpp"
 #include "grass_layer.hpp"
 #include "grass_mask_tool.hpp"
-#include "grass_mask_tool.hpp"
 #include "image_to_cells.hpp"
 #include "story_player.hpp"
 #include "text_box.hpp"
@@ -26,6 +25,41 @@
 namespace {
 
 constexpr const char* kGlyphRamp = " .:-=+*#%@";
+
+// `--grid COLSxROWS` / `--cell-size WxH` overrides; zero means "keep the
+// demo's default".
+struct ViewOptions {
+    int columns = 0;
+    int rows = 0;
+    int cellWidth = 0;
+    int cellHeight = 0;
+
+    void applyTo(fd::RendererOptions& options) const {
+        if (cellWidth > 0 && cellHeight > 0) {
+            options.cellWidth = cellWidth;
+            options.cellHeight = cellHeight;
+        }
+        if (columns > 0 && rows > 0) {
+            options.windowWidth = columns * options.cellWidth;
+            options.windowHeight = rows * options.cellHeight;
+        }
+    }
+};
+
+bool parseSize(const char* text, int& first, int& second) {
+    int a = 0;
+    int b = 0;
+    char trailing = 0;
+    if (std::sscanf(text, "%dx%d%c", &a, &b, &trailing) != 2) {
+        return false;
+    }
+    if (a <= 0 || b <= 0 || a > 8192 || b > 8192) {
+        return false;
+    }
+    first = a;
+    second = b;
+    return true;
+}
 
 fd::Color hsv(float hueDegrees, float saturation, float value,
               std::uint8_t alpha = 255) {
@@ -194,7 +228,7 @@ void drawTestPattern(fd::CellGrid& grid, double seconds) {
                   {8, 8, 14, 255});
 }
 
-int runTestPattern() {
+int runTestPattern(const ViewOptions& view) {
     auto renderer = fd::makeSdlRenderer();
 
     fd::RendererOptions options;
@@ -203,6 +237,7 @@ int runTestPattern() {
     options.windowHeight = 720;
     options.cellWidth = 16;
     options.cellHeight = 16;
+    view.applyTo(options);
 
     if (!renderer->init(options)) {
         return 1;
@@ -263,7 +298,7 @@ int runTestPattern() {
     return 0;
 }
 
-int runImageDemo(const char* path) {
+int runImageDemo(const char* path, const ViewOptions& view) {
     fd::Image image;
     std::string error;
     if (!fd::loadImage(path, image, error)) {
@@ -281,6 +316,7 @@ int runImageDemo(const char* path) {
     options.windowHeight = 720;
     options.cellWidth = 8;
     options.cellHeight = 16;
+    view.applyTo(options);
 
     if (!renderer->init(options)) {
         return 1;
@@ -493,7 +529,7 @@ int runCheckStory(const char* path) {
     return 0;
 }
 
-int runStory(const char* path) {
+int runStory(const char* path, const ViewOptions& view) {
     auto renderer = fd::makeSdlRenderer();
 
     fd::RendererOptions options;
@@ -502,6 +538,7 @@ int runStory(const char* path) {
     options.windowHeight = 720;
     options.cellWidth = 8;
     options.cellHeight = 16;
+    view.applyTo(options);
 
     if (!renderer->init(options)) {
         return 1;
@@ -638,28 +675,63 @@ int runAudioTest() {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc > 1) {
-        const std::string_view argument = argv[1];
+    // Split out the view flags so the positional dispatch below is unchanged.
+    ViewOptions view;
+    std::vector<char*> args;
+    args.push_back(argv[0]);
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view argument = argv[i];
+        if (argument != "--grid" && argument != "--cell-size") {
+            args.push_back(argv[i]);
+            continue;
+        }
+
+        int first = 0;
+        int second = 0;
+        if (i + 1 >= argc || !parseSize(argv[i + 1], first, second)) {
+            std::fprintf(stderr,
+                         "%s expects a size like 300x170 (usage: %s ",
+                         argv[i], argv[0]);
+            std::fprintf(stderr,
+                         "[--grid COLSxROWS] [--cell-size WxH] [options])\n");
+            return 1;
+        }
+        ++i;
+        if (argument == "--grid") {
+            view.columns = first;
+            view.rows = second;
+        } else {
+            view.cellWidth = first;
+            view.cellHeight = second;
+        }
+    }
+
+    if (args.size() > 1) {
+        const std::string_view argument = args[1];
         if (argument == "--audio-test") {
             return runAudioTest();
         }
         if (argument == "--check-story") {
-            return runCheckStory(argc > 2 ? argv[2]
-                                          : "assets/story/story.json");
+            return runCheckStory(args.size() > 2 ? args[2]
+                                                 : "assets/story/story.json");
         }
         if (argument == "--story") {
-            return runStory(argc > 2 ? argv[2] : "assets/story/story.json");
+            return runStory(args.size() > 2 ? args[2] : "assets/story/story.json",
+                            view);
         }
         if (argument == "--make-grass-mask") {
-            return runMakeGrassMask(argc > 2 ? argv[2] : "assets/art/test.png");
+            return runMakeGrassMask(args.size() > 2 ? args[2]
+                                                 : "assets/art/test.png");
         }
         if (argument == "--test") {
-            return runTestPattern();
+            return runTestPattern(view);
         }
         if (argument == "--demo-text") {
-            return runDialogueDemo(argc > 2 ? argv[2] : "assets/art/test.png");
+            return runDialogueDemo(args.size() > 2 ? args[2]
+                                                   : "assets/art/test.png");
         }
-        return runImageDemo(argv[1]);
+        return runImageDemo(args[1], view);
     }
-    return runStory("assets/story/story.json");
+    return runStory("assets/story/story.json", view);
 }

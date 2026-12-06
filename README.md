@@ -72,7 +72,18 @@ cmake --build build -j
 ./build/fallendice --test                 # animated test pattern
 ./build/fallendice --audio-test           # 440 Hz tone for 1 second, then exit
 ./build/fallendice assets/art/test.png    # image-to-ASCII demo
+
+# grid size: --grid COLSxROWS picks the window size from the cell size, and
+# --cell-size WxH changes the glyph cell. Both work with the story demo, the
+# image demo and --test.
+./build/fallendice --grid 300x170 --cell-size 4x8   # 300x170 cells, 1200x1360 px
+./build/fallendice --grid 240x135 --cell-size 4x8
 ```
+
+`--grid` without `--cell-size` uses the demo's default cell size (8x16 for the
+story and image demos, 16x16 for `--test`). `--cell-size` without `--grid`
+keeps the default 1280x720 window, so the cell count follows from it. Resizing
+the window still overrides both while the game runs.
 
 In the story: SPACE or ENTER finishes revealing the current line, then advances
 to the next one. At a choice list, W/S or the up/down arrows move the `>`
@@ -94,14 +105,44 @@ Defaults live in `src/image_to_cells.hpp` (`ImageToCellsOptions`):
 - `contrast` — 1.0 = unchanged; higher spreads the ramp.
 - `gamma` — >1 darkens midtones, <1 brightens them.
 - `cellAspect` — cell height / width, default 2.0. The demo derives it from the
-  renderer cell size (8x16 -> 2.0); change the demo cell size in `runImageDemo()`
-  in `src/main.cpp`.
+  renderer cell size (8x16 -> 2.0); change the cell size with `--cell-size`.
 - `backgroundDarken` — background = cell average color * this (default 0.38).
 - `edgeThreshold` — Sobel strength needed to use `| / \ - _` glyphs (default
   0.5; set to 0 to disable edge glyphs).
 
 The converter cover-fits the image (crops overflow) and is re-run whenever the
 window size changes.
+
+## Cell count and rendering performance
+
+The grid is just window size divided by cell size, so `--grid 300x170
+--cell-size 4x8` gives a 1200x1360 window with 51,000 cells. `SdlRenderer`
+composes the grid into an offscreen render target and repaints only the cells
+that changed since the previous frame, then blits that target to the screen:
+
+- Cell changes are found by comparing each cell against a cached copy of the
+  cell grid; unchanged cells cost nothing.
+- Backgrounds and glyphs are each submitted as one `SDL_RenderGeometry` call.
+  Glyph texture coordinates come from a precomputed table.
+- Vertex and index storage is allocated once per grid size and reused, so a
+  frame does not allocate.
+- If a renderer cannot give a render target, it falls back to redrawing every
+  cell directly, which is what older versions did.
+
+Measured on an Intel i5-4300M / HD 4600 laptop, 1280x720 to 1200x1360 windows,
+vsync off, best of repeated runs (draw = build vertices + submit; total adds the
+buffer swap, which the compositor can throttle):
+
+| cells | workload | before | after |
+|---|---|---|---|
+| 160x45 | static | 4.3 ms (draw 2.6) | 2.0 ms (draw 0.1) |
+| 240x135 | static | 9.7 ms (draw 6.5) | 2.0 ms (draw 0.1) |
+| 300x170 | static | 12.2 ms (draw 8.2) | 2.0 ms (draw 0.1) |
+| 300x170 | every cell moving | 13.0 ms (draw 7.5) | 10.6 ms (draw 8.4) |
+
+A scene where the art holds still and only the grass animates lands between the
+last two rows. Weak GPUs (Raspberry Pi) stay smooth at smaller cell counts;
+below 60 FPS the frame time simply grows, nothing is dropped or corrupted.
 
 ## Dialogue and audio tuning
 
@@ -296,5 +337,8 @@ warnings (missing `grass_mask`, scenes without a background) do not.
 5. **Done:** data-driven story from JSON: chapters, scenes, typewriter
    dialogue, conditional choices, flags, a journal overlay, fades and chapter
    title cards.
-6. **Next:** music (.ogg).
-7. Raspberry Pi and Windows builds.
+6. **Done:** performance at high cell counts: `--grid`/`--cell-size` flags, a
+   cached scene target with per-cell dirty tracking, one geometry call per
+   layer, and no per-frame allocations (300x170 at 60 FPS on a laptop).
+7. **Next:** music (.ogg).
+8. Raspberry Pi and Windows builds.

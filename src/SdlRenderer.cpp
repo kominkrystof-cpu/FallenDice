@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 namespace fd {
@@ -19,41 +21,66 @@ constexpr int kAtlasRows = 8;
 constexpr int kAtlasWidth = kAtlasColumns * kGlyphPixels;
 constexpr int kAtlasHeight = kAtlasRows * kGlyphPixels;
 
-SDL_Color toSdlColor(const Color& color) {
+struct GlyphUv {
+    float u0 = 0.0f;
+    float v0 = 0.0f;
+    float u1 = 0.0f;
+    float v1 = 0.0f;
+};
+
+// Texture coordinates for every glyph, so drawing a cell never divides.
+const std::array<GlyphUv, 128>& glyphUvTable() {
+    static const std::array<GlyphUv, 128> table = [] {
+        std::array<GlyphUv, 128> values{};
+        const float glyphU = static_cast<float>(kGlyphPixels) /
+                             static_cast<float>(kAtlasWidth);
+        const float glyphV = static_cast<float>(kGlyphPixels) /
+                             static_cast<float>(kAtlasHeight);
+        for (int glyph = 0; glyph < 128; ++glyph) {
+            const int column = glyph % kAtlasColumns;
+            const int row = glyph / kAtlasColumns;
+            const float u0 = static_cast<float>(column * kGlyphPixels) /
+                             static_cast<float>(kAtlasWidth);
+            const float v0 = static_cast<float>(row * kGlyphPixels) /
+                             static_cast<float>(kAtlasHeight);
+            values[static_cast<std::size_t>(glyph)] =
+                GlyphUv{u0, v0, u0 + glyphU, v0 + glyphV};
+        }
+        return values;
+    }();
+    return table;
+}
+
+inline SDL_Color toSdlColor(const Color& color) {
     return SDL_Color{color.r, color.g, color.b, color.a};
 }
 
-void addQuad(std::vector<SDL_Vertex>& vertices, std::vector<int>& indices, float x,
-             float y, float width, float height, SDL_Color color, float u0, float v0,
-             float u1, float v1) {
-    const int base = static_cast<int>(vertices.size());
-
+// Appends one quad (4 vertices) in a fixed order. ensureCapacity() builds the
+// matching index pattern once, so indices never have to be rebuilt.
+inline void addQuad(std::vector<SDL_Vertex>& vertices, float x, float y,
+                    float width, float height, SDL_Color color,
+                    const GlyphUv& uv) {
     SDL_Vertex vertex;
     vertex.color = color;
 
     vertex.position = SDL_FPoint{x, y};
-    vertex.tex_coord = SDL_FPoint{u0, v0};
+    vertex.tex_coord = SDL_FPoint{uv.u0, uv.v0};
     vertices.push_back(vertex);
 
     vertex.position = SDL_FPoint{x + width, y};
-    vertex.tex_coord = SDL_FPoint{u1, v0};
+    vertex.tex_coord = SDL_FPoint{uv.u1, uv.v0};
     vertices.push_back(vertex);
 
     vertex.position = SDL_FPoint{x + width, y + height};
-    vertex.tex_coord = SDL_FPoint{u1, v1};
+    vertex.tex_coord = SDL_FPoint{uv.u1, uv.v1};
     vertices.push_back(vertex);
 
     vertex.position = SDL_FPoint{x, y + height};
-    vertex.tex_coord = SDL_FPoint{u0, v1};
+    vertex.tex_coord = SDL_FPoint{uv.u0, uv.v1};
     vertices.push_back(vertex);
-
-    indices.push_back(base + 0);
-    indices.push_back(base + 1);
-    indices.push_back(base + 2);
-    indices.push_back(base + 2);
-    indices.push_back(base + 3);
-    indices.push_back(base + 0);
 }
+
+const GlyphUv kSolidUv{0.0f, 0.0f, 0.0f, 0.0f};
 
 class SdlRenderer final : public Renderer {
 public:
@@ -82,8 +109,11 @@ public:
             return false;
         }
 
-        renderer_ = SDL_CreateRenderer(
-            window_, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+        Uint32 rendererFlags = SDL_RENDERER_ACCELERATED;
+        if (options.vsync) {
+            rendererFlags |= SDL_RENDERER_PRESENTVSYNC;
+        }
+        renderer_ = SDL_CreateRenderer(window_, -1, rendererFlags);
         if (renderer_ == nullptr) {
             std::fprintf(stderr,
                          "Accelerated renderer unavailable (%s); trying software.\n",
@@ -108,6 +138,13 @@ public:
     }
 
     void shutdown() override {
+        if (sceneTexture_ != nullptr) {
+            SDL_DestroyTexture(sceneTexture_);
+            sceneTexture_ = nullptr;
+            sceneWidth_ = 0;
+            sceneHeight_ = 0;
+        }
+        previousCells_.clear();
         if (fontTexture_ != nullptr) {
             SDL_DestroyTexture(fontTexture_);
             fontTexture_ = nullptr;
@@ -177,79 +214,106 @@ public:
         }
 
         updateGridSize();
-        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
-        SDL_RenderClear(renderer_);
 
-        bgVertices_.clear();
-        bgIndices_.clear();
-        glyphVertices_.clear();
-        glyphIndices_.clear();
+        int outputWidth = 0;
+        int outputHeight = 0;
+        SDL_GetRendererOutputSize(renderer_, &outputWidth, &outputHeight);
+        const bool cached = ensureSceneTexture(outputWidth, outputHeight);
 
         const int columns = std::min(grid.width(), gridWidth_);
         const int rows = std::min(grid.height(), gridHeight_);
-        const std::size_t maxQuads =
-            static_cast<std::size_t>(std::max(0, columns)) *
-            static_cast<std::size_t>(std::max(0, rows));
-
-        if (bgVertices_.capacity() < maxQuads * 4) {
-            bgVertices_.reserve(maxQuads * 4);
-            bgIndices_.reserve(maxQuads * 6);
-            glyphVertices_.reserve(maxQuads * 4);
-            glyphIndices_.reserve(maxQuads * 6);
+        if (columns <= 0 || rows <= 0) {
+            clearOutput(cached);
+            return;
         }
 
-        for (int y = 0; y < rows; ++y) {
-            for (int x = 0; x < columns; ++x) {
-                const Cell& cell = grid.at(x, y);
-                const float pixelX = static_cast<float>(x * cellWidth_);
-                const float pixelY = static_cast<float>(y * cellHeight_);
+        const std::size_t cellCount = static_cast<std::size_t>(columns) *
+                                      static_cast<std::size_t>(rows);
+        ensureCapacity(cellCount);
 
-                const bool isOpaqueBlack = cell.bg.a == 255 && cell.bg.r == 0 &&
-                                           cell.bg.g == 0 && cell.bg.b == 0;
-                if (cell.bg.a != 0 && !isOpaqueBlack) {
-                    addQuad(bgVertices_, bgIndices_, pixelX, pixelY,
-                            static_cast<float>(cellWidth_),
-                            static_cast<float>(cellHeight_), toSdlColor(cell.bg),
-                            0.0f, 0.0f, 0.0f, 0.0f);
+        // Without a render target every cell must be redrawn each frame; with
+        // one, only the cells that differ from the previous frame are.
+        const bool fullRedraw = !cached || fullRedraw_ ||
+                                previousCells_.size() != cellCount;
+        if (previousCells_.size() != cellCount) {
+            previousCells_.resize(cellCount);
+        }
+
+        bgVertices_.clear();
+        glyphVertices_.clear();
+
+        const auto& uvs = glyphUvTable();
+        const float cellPixelWidth = static_cast<float>(cellWidth_);
+        const float cellPixelHeight = static_cast<float>(cellHeight_);
+        Cell* previous = previousCells_.data();
+
+        for (int y = 0; y < rows; ++y) {
+            const float pixelY = static_cast<float>(y * cellHeight_);
+            for (int x = 0; x < columns; ++x) {
+                const std::size_t index =
+                    static_cast<std::size_t>(y) *
+                        static_cast<std::size_t>(columns) +
+                    static_cast<std::size_t>(x);
+                const Cell& cell = grid.at(x, y);
+                Cell& previousCell = previous[index];
+                if (!fullRedraw &&
+                    std::memcmp(&cell, &previousCell, sizeof(Cell)) == 0) {
+                    continue;
                 }
+                previousCell = cell;
+
+                const float pixelX = static_cast<float>(x * cellWidth_);
+
+                // The cached scene keeps old pixels, so every redrawn cell is
+                // filled (a transparent background is filled black).
+                const Color& background =
+                    cell.bg.a == 0 ? Color{0, 0, 0, 255} : cell.bg;
+                addQuad(bgVertices_, pixelX, pixelY, cellPixelWidth,
+                        cellPixelHeight, toSdlColor(background), kSolidUv);
 
                 if (cell.glyph != ' ' && cell.glyph != 0 && cell.fg.a != 0) {
                     std::uint32_t glyph = cell.glyph;
                     if (glyph < 32 || glyph > 126) {
                         glyph = '?';
                     }
-
-                    const float u0 = static_cast<float>((glyph % kAtlasColumns) *
-                                                        kGlyphPixels) /
-                                     static_cast<float>(kAtlasWidth);
-                    const float v0 = static_cast<float>((glyph / kAtlasColumns) *
-                                                        kGlyphPixels) /
-                                     static_cast<float>(kAtlasHeight);
-                    const float u1 =
-                        u0 + static_cast<float>(kGlyphPixels) / kAtlasWidth;
-                    const float v1 =
-                        v0 + static_cast<float>(kGlyphPixels) / kAtlasHeight;
-
-                    addQuad(glyphVertices_, glyphIndices_, pixelX, pixelY,
-                            static_cast<float>(cellWidth_),
-                            static_cast<float>(cellHeight_), toSdlColor(cell.fg), u0,
-                            v0, u1, v1);
+                    addQuad(glyphVertices_, pixelX, pixelY, cellPixelWidth,
+                            cellPixelHeight, toSdlColor(cell.fg),
+                            uvs[glyph]);
                 }
             }
         }
 
-        if (!bgIndices_.empty()) {
-            SDL_RenderGeometry(renderer_, nullptr, bgVertices_.data(),
-                               static_cast<int>(bgVertices_.size()),
-                               bgIndices_.data(),
-                               static_cast<int>(bgIndices_.size()));
+        if (cached) {
+            SDL_SetRenderTarget(renderer_, sceneTexture_);
+            if (fullRedraw) {
+                SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+                SDL_RenderClear(renderer_);
+            }
+        } else {
+            SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+            SDL_RenderClear(renderer_);
         }
-        if (!glyphIndices_.empty()) {
-            SDL_RenderGeometry(renderer_, fontTexture_, glyphVertices_.data(),
-                               static_cast<int>(glyphVertices_.size()),
-                               glyphIndices_.data(),
-                               static_cast<int>(glyphIndices_.size()));
+
+        if (!bgVertices_.empty()) {
+            SDL_RenderGeometry(
+                renderer_, nullptr, bgVertices_.data(),
+                static_cast<int>(bgVertices_.size()), quadIndices_.data(),
+                static_cast<int>(bgVertices_.size() / 4 * 6));
         }
+        if (!glyphVertices_.empty()) {
+            SDL_RenderGeometry(
+                renderer_, fontTexture_, glyphVertices_.data(),
+                static_cast<int>(glyphVertices_.size()), quadIndices_.data(),
+                static_cast<int>(glyphVertices_.size() / 4 * 6));
+        }
+
+        if (cached) {
+            SDL_SetRenderTarget(renderer_, nullptr);
+            SDL_RenderClear(renderer_);
+            SDL_RenderCopy(renderer_, sceneTexture_, nullptr, nullptr);
+        }
+
+        fullRedraw_ = false;
     }
 
     void present() override {
@@ -319,15 +383,86 @@ private:
     int gridWidth_ = 1;
     int gridHeight_ = 1;
 
+    // The composed grid is cached in a render target; each frame only the
+    // cells that changed are repainted, then the target is blitted once.
+    SDL_Texture* sceneTexture_ = nullptr;
+    int sceneWidth_ = 0;
+    int sceneHeight_ = 0;
+    bool fullRedraw_ = true;
+    std::vector<Cell> previousCells_;
+
     bool sdlInitialized_ = false;
     bool running_ = true;
     int lastMouseX_ = -1;
     int lastMouseY_ = -1;
 
     std::vector<SDL_Vertex> bgVertices_;
-    std::vector<int> bgIndices_;
     std::vector<SDL_Vertex> glyphVertices_;
-    std::vector<int> glyphIndices_;
+    std::vector<int> quadIndices_;
+
+    void ensureCapacity(std::size_t cellCount) {
+        const std::size_t vertexCount = cellCount * 4;
+        if (bgVertices_.capacity() < vertexCount) {
+            bgVertices_.reserve(vertexCount);
+            glyphVertices_.reserve(vertexCount);
+        }
+        if (quadIndices_.size() < cellCount * 6) {
+            quadIndices_.resize(cellCount * 6);
+            for (std::size_t quad = 0; quad < cellCount; ++quad) {
+                int* index = quadIndices_.data() + quad * 6;
+                const int base = static_cast<int>(quad * 4);
+                index[0] = base + 0;
+                index[1] = base + 1;
+                index[2] = base + 2;
+                index[3] = base + 2;
+                index[4] = base + 3;
+                index[5] = base + 0;
+            }
+        }
+    }
+
+    void clearOutput(bool cached) {
+        if (cached) {
+            SDL_SetRenderTarget(renderer_, sceneTexture_);
+            SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+            SDL_RenderClear(renderer_);
+            SDL_SetRenderTarget(renderer_, nullptr);
+        }
+        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+        SDL_RenderClear(renderer_);
+    }
+
+    bool ensureSceneTexture(int width, int height) {
+        if (width <= 0 || height <= 0 ||
+            !SDL_RenderTargetSupported(renderer_)) {
+            return false;
+        }
+        if (sceneTexture_ != nullptr && sceneWidth_ == width &&
+            sceneHeight_ == height) {
+            return true;
+        }
+
+        if (sceneTexture_ != nullptr) {
+            SDL_DestroyTexture(sceneTexture_);
+            sceneTexture_ = nullptr;
+        }
+        sceneTexture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA8888,
+                                          SDL_TEXTUREACCESS_TARGET, width,
+                                          height);
+        if (sceneTexture_ == nullptr) {
+            std::fprintf(stderr,
+                         "Scene target unavailable (%s); drawing directly.\n",
+                         SDL_GetError());
+            return false;
+        }
+
+        SDL_SetTextureBlendMode(sceneTexture_, SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(sceneTexture_, SDL_ScaleModeNearest);
+        sceneWidth_ = width;
+        sceneHeight_ = height;
+        fullRedraw_ = true;
+        return true;
+    }
 };
 
 } // namespace
