@@ -33,10 +33,9 @@ namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kTwoPi = 6.28318530717958647692f;
-constexpr float kBlipAmplitude = 0.16f;
 constexpr float kMinPitchHz = 40.0f;
 constexpr float kMaxPitchHz = 4000.0f;
-constexpr float kMinDurationMs = 5.0f;
+constexpr float kMinDurationMs = 40.0f;
 constexpr float kMaxDurationMs = 1000.0f;
 
 } // namespace
@@ -74,22 +73,47 @@ bool Audio::init() {
         return false;
     }
 
+    std::fprintf(stderr,
+                 "Audio: initializing playback (requested %d Hz, f32 mono)\n",
+                 sampleRate_);
     ma_result result = ma_device_init(nullptr, &config, device_);
     if (result != MA_SUCCESS) {
-        std::fprintf(stderr, "Audio: no playback device (%s); sound disabled.\n",
-                     ma_result_description(result));
+        std::fprintf(stderr,
+                     "Audio: ma_device_init failed: result=%d (%s); sound "
+                     "disabled.\n",
+                     static_cast<int>(result), ma_result_description(result));
         delete device_;
         device_ = nullptr;
         enabled_ = false;
         return false;
     }
 
+    const char* backend =
+        device_->pContext != nullptr
+            ? ma_get_backend_name(device_->pContext->backend)
+            : "unknown";
+    const char* deviceName = device_->playback.name[0] != '\0'
+                                 ? device_->playback.name
+                                 : "(default)";
+    std::fprintf(
+        stderr,
+        "Audio: ma_device_init ok: backend=%s device=\"%s\" sampleRate=%u "
+        "internalSampleRate=%u format=%s channels=%u internalFormat=%s "
+        "internalChannels=%u\n",
+        backend, deviceName, device_->sampleRate,
+        device_->playback.internalSampleRate,
+        ma_get_format_name(device_->playback.format),
+        device_->playback.channels,
+        ma_get_format_name(device_->playback.internalFormat),
+        device_->playback.internalChannels);
+
+    std::fprintf(stderr, "Audio: calling ma_device_start()\n");
     result = ma_device_start(device_);
     if (result != MA_SUCCESS) {
         std::fprintf(stderr,
-                     "Audio: failed to start playback device (%s); sound "
+                     "Audio: ma_device_start failed: result=%d (%s); sound "
                      "disabled.\n",
-                     ma_result_description(result));
+                     static_cast<int>(result), ma_result_description(result));
         ma_device_uninit(device_);
         delete device_;
         device_ = nullptr;
@@ -98,7 +122,7 @@ bool Audio::init() {
     }
 
     enabled_ = true;
-    std::fprintf(stderr, "Audio: playback ready at %d Hz.\n", sampleRate_);
+    std::fprintf(stderr, "Audio: ma_device_start ok; playback ready.\n");
     return true;
 }
 
@@ -112,8 +136,9 @@ void Audio::shutdown() {
     initialized_ = false;
 }
 
-void Audio::playBlip(float pitchHz, float durationMs) {
-    if (!enabled_ || pitchHz <= 0.0f || durationMs <= 0.0f) {
+void Audio::playBlip(float pitchHz, float durationMs, float amplitude) {
+    if (!enabled_ || pitchHz <= 0.0f || durationMs <= 0.0f ||
+        amplitude <= 0.0f) {
         return;
     }
 
@@ -127,7 +152,7 @@ void Audio::playBlip(float pitchHz, float durationMs) {
     command.pitchHz = std::clamp(pitchHz, kMinPitchHz, kMaxPitchHz);
     command.durationMs =
         std::clamp(durationMs, kMinDurationMs, kMaxDurationMs);
-    command.amplitude = kBlipAmplitude;
+    command.amplitude = std::clamp(amplitude, 0.0f, 1.0f);
 
     queue_[write % static_cast<std::uint32_t>(kQueueSize)] = command;
     queueWrite_.store(write + 1, std::memory_order_release);

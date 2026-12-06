@@ -8,6 +8,7 @@
 #include <SDL.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -391,11 +393,32 @@ int runDialogueDemo(const char* path) {
     return 0;
 }
 
+int runAudioTest() {
+    fd::Audio audio;
+    if (!audio.init()) {
+        std::fprintf(stderr,
+                     "Audio test: audio unavailable; no tone was played.\n");
+        return 1;
+    }
+
+    std::fprintf(stderr,
+                 "Audio test: playing 440 Hz for 1000 ms at amplitude 1.0\n");
+    audio.playBlip(440.0f, 1000.0f, 1.0f);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+
+    audio.shutdown();
+    std::fprintf(stderr, "Audio test: done.\n");
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc > 1) {
         const std::string_view argument = argv[1];
+        if (argument == "--audio-test") {
+            return runAudioTest();
+        }
         if (argument == "--test") {
             return runTestPattern();
         }

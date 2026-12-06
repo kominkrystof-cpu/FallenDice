@@ -22,9 +22,9 @@ public:
     void shutdown();
     bool enabled() const { return enabled_; }
 
-    // Pitch is in Hz, duration in milliseconds. Generates a short in-memory
-    // blip; no audio files or streaming are involved.
-    void playBlip(float pitchHz, float durationMs);
+    // Pitch is in Hz, duration in milliseconds, amplitude is 0..1. Generates a
+    // short in-memory blip; no audio files or streaming are involved.
+    void playBlip(float pitchHz, float durationMs, float amplitude = 0.3f);
 
 private:
     static constexpr int kMaxVoices = 8;

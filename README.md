@@ -59,6 +59,7 @@ cmake --build build -j
 ./build/fallendice                        # dialogue demo over the test image
 ./build/fallendice --demo-text [png]      # same, optional background image
 ./build/fallendice --test                 # animated test pattern
+./build/fallendice --audio-test           # 440 Hz tone for 1 second, then exit
 ./build/fallendice assets/art/test.png    # image-to-ASCII demo
 ```
 
@@ -107,7 +108,13 @@ speaker, text, and base pitch:
 
 `Audio` synthesizes short sine blips in memory with miniaudio. It uses no audio
 files and keeps sound optional: when no real playback device is available the
-game continues silently. The audio callback is the only thread that touches the
+game continues silently. Blips default to 45 ms and a 0.3 peak amplitude;
+`--audio-test` uses the same voice path at 1.0 to check the output device.
+
+`Audio::init()` logs the chosen backend, device name, sample rate, format, and
+channel count to stderr. Any `ma_device_init()` or `ma_device_start()` failure is
+logged with the numeric `ma_result` and `ma_result_description()`; the game keeps
+running without sound. The audio callback is the only thread that touches the
 voice array; `playBlip()` communicates through a small atomic SPSC queue.
 
 ## Milestones
