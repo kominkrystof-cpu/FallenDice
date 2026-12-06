@@ -139,6 +139,8 @@ public:
                 } else if (key == SDLK_SPACE || key == SDLK_RETURN ||
                            key == SDLK_KP_ENTER) {
                     input.advance = true;
+                } else if (key == SDLK_b) {
+                    input.debugBlip = true;
                 }
             }
         }

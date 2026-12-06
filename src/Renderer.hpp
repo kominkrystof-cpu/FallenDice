@@ -15,6 +15,7 @@ struct RendererOptions {
 struct InputState {
     bool quit = false;
     bool advance = false;
+    bool debugBlip = false;
 };
 
 class Renderer {
@@ -25,7 +26,8 @@ public:
     virtual void shutdown() = 0;
 
     // Polls one frame of input. quit is true when the user asks to close the
-    // window; advance is true on the frame SPACE or ENTER is pressed.
+    // window; advance is true on the frame SPACE or ENTER is pressed;
+    // debugBlip is true on the frame B is pressed.
     virtual InputState pollEvents() = 0;
 
     virtual void draw(const CellGrid& grid) = 0;

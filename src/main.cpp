@@ -323,6 +323,10 @@ int runDialogueDemo(const char* path) {
 
     fd::Audio audio;
     audio.init();
+    std::fprintf(stderr,
+                 "Dialogue demo: audio instance=%p enabled=%d (init/start "
+                 "called)\n",
+                 static_cast<void*>(&audio), audio.enabled() ? 1 : 0);
 
     fd::ImageToCellsOptions conversion;
     conversion.cellAspect = static_cast<float>(options.cellHeight) /
@@ -330,7 +334,8 @@ int runDialogueDemo(const char* path) {
 
     fd::TextBoxOptions textOptions;
     textOptions.charsPerSecond = 30.0f;
-    textOptions.blipDurationMs = 45.0f;
+    textOptions.blipDurationMs = 60.0f;
+    textOptions.blipAmplitude = 0.5f;
     textOptions.pitchJitter = 0.04f;
     textOptions.maxBoxWidth = 100;
     textOptions.minBoxHeight = 6;
@@ -380,6 +385,12 @@ int runDialogueDemo(const char* path) {
         grid = background;
         if (input.advance) {
             textBox.advance(grid.width(), grid.height());
+        }
+        if (input.debugBlip) {
+            std::fprintf(stderr,
+                         "Dialogue demo: B pressed; playBlip(440 Hz, 100 ms, "
+                         "0.8)\n");
+            audio.playBlip(440.0f, 100.0f, 0.8f);
         }
         textBox.update(frameSeconds, grid.width(), grid.height(), audio);
         textBox.draw(grid);

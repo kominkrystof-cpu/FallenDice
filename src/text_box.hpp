@@ -19,7 +19,8 @@ struct DialogueLine {
 
 struct TextBoxOptions {
     float charsPerSecond = 30.0f;
-    float blipDurationMs = 45.0f;
+    float blipDurationMs = 60.0f;
+    float blipAmplitude = 0.5f;
     float pitchJitter = 0.04f;
 
     int maxBoxWidth = 100;

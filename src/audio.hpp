@@ -24,7 +24,7 @@ public:
 
     // Pitch is in Hz, duration in milliseconds, amplitude is 0..1. Generates a
     // short in-memory blip; no audio files or streaming are involved.
-    void playBlip(float pitchHz, float durationMs, float amplitude = 0.3f);
+    void playBlip(float pitchHz, float durationMs, float amplitude = 0.5f);
 
 private:
     static constexpr int kMaxVoices = 8;

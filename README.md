@@ -100,7 +100,8 @@ speaker, text, and base pitch:
 `TextBoxOptions` in `src/text_box.hpp` controls presentation:
 
 - `charsPerSecond` — typewriter speed (default 30).
-- `blipDurationMs` — length of each character blip (default 45).
+- `blipDurationMs` — length of each character blip (default 60).
+- `blipAmplitude` — peak volume of each character blip (default 0.5).
 - `pitchJitter` — random pitch variation per blip (default 0.04 = ±4%).
 - `maxBoxWidth` / `minBoxHeight` — box size in cells.
 - `sideMargin` / `bottomMargin` — distance from the window edges.
@@ -108,8 +109,10 @@ speaker, text, and base pitch:
 
 `Audio` synthesizes short sine blips in memory with miniaudio. It uses no audio
 files and keeps sound optional: when no real playback device is available the
-game continues silently. Blips default to 45 ms and a 0.3 peak amplitude;
+game continues silently. Blips default to 60 ms and a 0.5 peak amplitude;
 `--audio-test` uses the same voice path at 1.0 to check the output device.
+Pressing B in the dialogue demo plays a 100 ms, 0.8-amplitude blip through the
+same path.
 
 `Audio::init()` logs the chosen backend, device name, sample rate, format, and
 channel count to stderr. Any `ma_device_init()` or `ma_device_start()` failure is

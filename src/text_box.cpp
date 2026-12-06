@@ -178,7 +178,8 @@ void TextBox::update(float dtSeconds, int gridWidth, int gridHeight,
                 break;
             }
             const float pitch = line.pitchHz * (1.0f + jitter(rng_));
-            audio.playBlip(pitch, options_.blipDurationMs);
+            audio.playBlip(pitch, options_.blipDurationMs,
+                           options_.blipAmplitude);
             ++blips;
         }
         lastWhole_ = whole;
