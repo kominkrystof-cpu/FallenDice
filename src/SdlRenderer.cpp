@@ -126,18 +126,25 @@ public:
         }
     }
 
-    bool pollEvents() override {
+    InputState pollEvents() override {
+        InputState input;
         SDL_Event event;
         while (SDL_PollEvent(&event) != 0) {
             if (event.type == SDL_QUIT) {
                 running_ = false;
-            } else if (event.type == SDL_KEYDOWN &&
-                       event.key.keysym.sym == SDLK_ESCAPE) {
-                running_ = false;
+            } else if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
+                const SDL_Keycode key = event.key.keysym.sym;
+                if (key == SDLK_ESCAPE) {
+                    running_ = false;
+                } else if (key == SDLK_SPACE || key == SDLK_RETURN ||
+                           key == SDLK_KP_ENTER) {
+                    input.advance = true;
+                }
             }
         }
         updateGridSize();
-        return running_;
+        input.quit = !running_;
+        return input;
     }
 
     void draw(const CellGrid& grid) override {

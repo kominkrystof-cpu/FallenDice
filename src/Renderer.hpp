@@ -12,6 +12,11 @@ struct RendererOptions {
     int cellHeight = 16;
 };
 
+struct InputState {
+    bool quit = false;
+    bool advance = false;
+};
+
 class Renderer {
 public:
     virtual ~Renderer() = default;
@@ -19,8 +24,9 @@ public:
     virtual bool init(const RendererOptions& options) = 0;
     virtual void shutdown() = 0;
 
-    // Returns false when the user asks to quit.
-    virtual bool pollEvents() = 0;
+    // Polls one frame of input. quit is true when the user asks to close the
+    // window; advance is true on the frame SPACE or ENTER is pressed.
+    virtual InputState pollEvents() = 0;
 
     virtual void draw(const CellGrid& grid) = 0;
     virtual void present() = 0;

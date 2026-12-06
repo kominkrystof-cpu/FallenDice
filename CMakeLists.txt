@@ -40,6 +40,8 @@ add_executable(fallendice
     src/CellGrid.cpp
     src/image_to_cells.cpp
     src/SdlRenderer.cpp
+    src/audio.cpp
+    src/text_box.cpp
 )
 
 target_include_directories(fallendice PRIVATE src third_party)
@@ -52,6 +54,9 @@ elseif(TARGET SDL2::SDL2-static)
 else()
     message(FATAL_ERROR "No SDL2 CMake target available")
 endif()
+
+find_package(Threads REQUIRED)
+target_link_libraries(fallendice PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
 if(MSVC)
     target_compile_options(fallendice PRIVATE /W4 /permissive-)

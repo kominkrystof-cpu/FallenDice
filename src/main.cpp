@@ -1,7 +1,9 @@
 #include "CellGrid.hpp"
 #include "Renderer.hpp"
 #include "SdlRenderer.hpp"
+#include "audio.hpp"
 #include "image_to_cells.hpp"
+#include "text_box.hpp"
 
 #include <SDL.h>
 
@@ -13,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -115,12 +118,11 @@ void drawInfoPanel(fd::CellGrid& grid) {
         grid.put(left + x, top + 3, '-', divider, bg);
     }
 
-    drawCentered(grid, top + 4, "Milestone 2 - CellGrid + image-to-cells",
+    drawCentered(grid, top + 4, "Milestone 3 - dialogue + blip audio",
                  {220, 220, 230, 255}, bg);
-    drawCentered(grid, top + 5, "Every cell: glyph + foreground + background",
+    drawCentered(grid, top + 5, "SPACE / ENTER advances dialogue",
                  {190, 230, 200, 255}, bg);
-    drawCentered(grid, top + 6, "run: fallendice assets/art/test.png",
-                 {190, 230, 200, 255}, bg);
+    drawCentered(grid, top + 6, "run: fallendice", {190, 230, 200, 255}, bg);
     drawCentered(grid, top + 8, "press ESC to quit", {150, 150, 170, 255}, bg);
 }
 
@@ -174,7 +176,7 @@ int runTestPattern() {
     auto renderer = fd::makeSdlRenderer();
 
     fd::RendererOptions options;
-    options.title = "FallenDice - Milestone 2";
+    options.title = "FallenDice - Test Pattern";
     options.windowWidth = 1280;
     options.windowHeight = 720;
     options.cellWidth = 16;
@@ -194,7 +196,12 @@ int runTestPattern() {
     const double counterFrequency =
         static_cast<double>(SDL_GetPerformanceFrequency());
 
-    while (renderer->pollEvents()) {
+    while (true) {
+        const fd::InputState input = renderer->pollEvents();
+        if (input.quit) {
+            break;
+        }
+
         const Uint64 now = SDL_GetPerformanceCounter();
         double frameSeconds = (now - previousCounter) / counterFrequency;
         previousCounter = now;
@@ -265,7 +272,12 @@ int runImageDemo(const char* path) {
     int lastGridWidth = -1;
     int lastGridHeight = -1;
 
-    while (renderer->pollEvents()) {
+    while (true) {
+        const fd::InputState input = renderer->pollEvents();
+        if (input.quit) {
+            break;
+        }
+
         const int gridWidth = renderer->gridWidth();
         const int gridHeight = renderer->gridHeight();
         if (gridWidth != lastGridWidth || gridHeight != lastGridHeight) {
@@ -284,11 +296,113 @@ int runImageDemo(const char* path) {
     return 0;
 }
 
+int runDialogueDemo(const char* path) {
+    fd::Image image;
+    std::string error;
+    if (!fd::loadImage(path, image, error)) {
+        std::fprintf(stderr, "Failed to load image '%s': %s\n", path,
+                     error.c_str());
+        return 1;
+    }
+    std::fprintf(stderr, "Loaded %s (%dx%d)\n", path, image.width, image.height);
+
+    auto renderer = fd::makeSdlRenderer();
+
+    fd::RendererOptions options;
+    options.title = "FallenDice - Milestone 3";
+    options.windowWidth = 1280;
+    options.windowHeight = 720;
+    options.cellWidth = 8;
+    options.cellHeight = 16;
+
+    if (!renderer->init(options)) {
+        return 1;
+    }
+
+    fd::Audio audio;
+    audio.init();
+
+    fd::ImageToCellsOptions conversion;
+    conversion.cellAspect = static_cast<float>(options.cellHeight) /
+                            static_cast<float>(options.cellWidth);
+
+    fd::TextBoxOptions textOptions;
+    textOptions.charsPerSecond = 30.0f;
+    textOptions.blipDurationMs = 45.0f;
+    textOptions.pitchJitter = 0.04f;
+    textOptions.maxBoxWidth = 100;
+    textOptions.minBoxHeight = 6;
+
+    fd::TextBox textBox(textOptions);
+    textBox.setLines({
+        {"", "The old gate creaks open. Cold wind carries the smell of rain and rust.",
+         140.0f},
+        {"", "A small figure waits beneath the broken arch, watching you.",
+         165.0f},
+        {"Wanderer", "You're late. The dice fell hours ago.", 260.0f},
+        {"", "She turns and walks into the dark. You follow.", 220.0f},
+    });
+
+    fd::CellGrid background;
+    fd::CellGrid grid;
+    int lastGridWidth = -1;
+    int lastGridHeight = -1;
+
+    Uint64 previousCounter = SDL_GetPerformanceCounter();
+    const double counterFrequency =
+        static_cast<double>(SDL_GetPerformanceFrequency());
+
+    while (true) {
+        const fd::InputState input = renderer->pollEvents();
+        if (input.quit) {
+            break;
+        }
+
+        const Uint64 now = SDL_GetPerformanceCounter();
+        const float frameSeconds = std::clamp(
+            static_cast<float>((now - previousCounter) / counterFrequency),
+            0.0f, 0.1f);
+        previousCounter = now;
+
+        const int gridWidth = renderer->gridWidth();
+        const int gridHeight = renderer->gridHeight();
+        if (gridWidth != lastGridWidth || gridHeight != lastGridHeight) {
+            background =
+                fd::imageToCells(image, gridWidth, gridHeight, conversion);
+            lastGridWidth = gridWidth;
+            lastGridHeight = gridHeight;
+            std::fprintf(stderr, "Converted to %dx%d cells\n", gridWidth,
+                         gridHeight);
+        }
+
+        grid = background;
+        if (input.advance) {
+            textBox.advance(grid.width(), grid.height());
+        }
+        textBox.update(frameSeconds, grid.width(), grid.height(), audio);
+        textBox.draw(grid);
+
+        renderer->draw(grid);
+        renderer->present();
+    }
+
+    audio.shutdown();
+    renderer->shutdown();
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc > 1) {
+        const std::string_view argument = argv[1];
+        if (argument == "--test") {
+            return runTestPattern();
+        }
+        if (argument == "--demo-text") {
+            return runDialogueDemo(argc > 2 ? argv[2] : "assets/art/test.png");
+        }
         return runImageDemo(argv[1]);
     }
-    return runTestPattern();
+    return runDialogueDemo("assets/art/test.png");
 }

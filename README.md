@@ -37,15 +37,18 @@ with animated grass, dense shading, and 60+ FPS.
 README.md                 project guide (this file)
 AGENTS.md                 short agent note pointing here
 CMakeLists.txt
-assets/art/test.png       sample scene for the image demo
+assets/art/test.png       sample scene for the image and dialogue demos
 third_party/stb_image.h   vendored image loader (v2.34)
+third_party/miniaudio.h   vendored audio backend (v0.11.26)
 src/
   CellGrid.hpp/.cpp       core cell buffer (no SDL dependency)
-  Renderer.hpp            backend interface + options
+  Renderer.hpp            backend interface + options + input state
   SdlRenderer.hpp/.cpp    SDL2 font-atlas backend
   Font8x8.hpp             embedded public-domain 8x8 bitmap font
   image_to_cells.hpp/.cpp image -> CellGrid converter (no SDL)
-  main.cpp                entry point, loops, FPS, test pattern, image demo
+  audio.hpp/.cpp          optional miniaudio blip synth (no files)
+  text_box.hpp/.cpp       word-wrapped dialogue box + typewriter reveal
+  main.cpp                entry point, loops, FPS, test/image/dialogue demos
 ```
 
 ## Build and run (Linux)
@@ -53,12 +56,19 @@ src/
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./build/fallendice                        # animated test pattern
+./build/fallendice                        # dialogue demo over the test image
+./build/fallendice --demo-text [png]      # same, optional background image
+./build/fallendice --test                 # animated test pattern
 ./build/fallendice assets/art/test.png    # image-to-ASCII demo
 ```
 
+In the dialogue demo, SPACE or ENTER reveals the current line instantly, then
+advances to the next line. ESC quits. The demo runs with no audio device; blips
+are simply silent in that case.
+
 The first configure fetches and builds SDL2 if the system does not provide it.
-stb_image is vendored in `third_party/`, so no extra package is needed.
+stb_image and miniaudio are vendored in `third_party/`, so no extra packages are
+needed.
 
 ## Image-to-cells tuning
 
@@ -77,6 +87,29 @@ Defaults live in `src/image_to_cells.hpp` (`ImageToCellsOptions`):
 The converter cover-fits the image (crops overflow) and is re-run whenever the
 window size changes.
 
+## Dialogue and audio tuning
+
+The demo dialogue lives in `runDialogueDemo()` in `src/main.cpp`. Each line has a
+speaker, text, and base pitch:
+
+```cpp
+{"Wanderer", "You're late. The dice fell hours ago.", 260.0f}
+```
+
+`TextBoxOptions` in `src/text_box.hpp` controls presentation:
+
+- `charsPerSecond` — typewriter speed (default 30).
+- `blipDurationMs` — length of each character blip (default 45).
+- `pitchJitter` — random pitch variation per blip (default 0.04 = ±4%).
+- `maxBoxWidth` / `minBoxHeight` — box size in cells.
+- `sideMargin` / `bottomMargin` — distance from the window edges.
+- `borderColor`, `boxColor`, `textColor`, `speakerColor` — palette.
+
+`Audio` synthesizes short sine blips in memory with miniaudio. It uses no audio
+files and keeps sound optional: when no real playback device is available the
+game continues silently. The audio callback is the only thread that touches the
+voice array; `playBlip()` communicates through a small atomic SPSC queue.
+
 ## Milestones
 
 1. **Done:** CMake project opens an SDL2 window; `CellGrid` + font-atlas
@@ -84,8 +117,9 @@ window size changes.
    in a corner.
 2. **Done:** image-to-ASCII converter; `./build/fallendice <png>` renders a PNG
    as colored glyphs with edge glyphs, resizable, re-converted on resize.
-3. **Next (not started):** Animated grass.
-4. Typewriter dialogue with Undertale-style blip sound.
+3. **Done:** typewriter dialogue box with word wrap and optional Undertale-style
+   blip sounds; demo over the converted test image.
+4. **Next (not started):** Animated grass.
 5. JSON scene loader.
 6. Music (.ogg).
 7. Raspberry Pi and Windows builds.
