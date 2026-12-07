@@ -13,11 +13,12 @@ with animated grass, dense shading, and 60+ FPS.
 
 ## Hard rules
 
-- **Language/build:** C++17, CMake. Must build on Linux, Raspberry Pi (ARM, weak
-  GPU), and Windows.
+- **Language/build:** C++17 + CMake (the vendored OGG decoder is C). Must build
+  on Linux, Raspberry Pi (ARM, weak GPU), and Windows.
 - **Dependencies:** keep them minimal — SDL2 (window + input), miniaudio (single
-  header, audio), stb_image (single header), nlohmann/json or similar. Vendor
-  headers or use CMake `FetchContent` so a fresh clone builds with one command.
+  header, audio), stb_image (single header), stb_vorbis (single file, OGG),
+  nlohmann/json or similar. Vendor headers or use CMake `FetchContent` so a
+  fresh clone builds with one command.
 - **Draw target:** a `CellGrid` (glyph + fg + bg per cell) is the *only* thing game
   code draws to. No game code talks to SDL/OpenGL/terminal directly.
 - **Swappable renderers:** renderers live behind a `Renderer` interface. SDL2
@@ -39,9 +40,12 @@ AGENTS.md                 short agent note pointing here
 CMakeLists.txt
 assets/art/test.png       sample scene for the demos and the story
 assets/art/test_grass_mask.png  grass coverage mask for that scene
+assets/audio/test_theme.ogg  placeholder looping music
+assets/audio/test_underground.ogg  placeholder looping music
 assets/story/story.json   story entry point (speakers, start, chapters)
 assets/story/ch1.json     chapter 1 scenes
 third_party/stb_image.h   vendored image loader (v2.34)
+third_party/stb_vorbis.c  vendored OGG Vorbis decoder (v1.25)
 third_party/miniaudio.h   vendored audio backend (v0.11.26)
 third_party/json.hpp      vendored nlohmann/json (v3.11.3, single header)
 src/
@@ -50,7 +54,7 @@ src/
   SdlRenderer.hpp/.cpp    SDL2 font-atlas backend
   Font8x8.hpp             embedded public-domain 8x8 bitmap font
   image_to_cells.hpp/.cpp image -> CellGrid converter (no SDL)
-  audio.hpp/.cpp          optional miniaudio blip synth (no files)
+  audio.hpp/.cpp          optional miniaudio blip synth + streamed OGG music
   text_box.hpp/.cpp       word-wrapped dialogue box, typewriter, choices
   grass_layer.hpp/.cpp    swaying grass layer (CellGrid only, no renderer)
   grass_mask_tool.hpp/.cpp  --make-grass-mask (mask trace + PNG writer)
@@ -91,12 +95,12 @@ to the next one. At a choice list, W/S or the up/down arrows move the `>`
 marker and SPACE or ENTER confirms; choices whose conditions fail are hidden. J
 opens the journal overlay, and J or ESC closes it. ESC closes the journal or
 quits. Move the mouse through the grass to push blades aside; they spring back.
-Blips are silent when no audio device exists. The other modes keep the same
-controls they had (SPACE/ENTER advance, ESC quits).
+Blips and music are silent when no audio device exists. The other modes keep
+the same controls they had (SPACE/ENTER advance, ESC quits).
 
 The first configure fetches and builds SDL2 if the system does not provide it.
-stb_image and miniaudio are vendored in `third_party/`, so no extra packages are
-needed.
+stb_image, stb_vorbis, and miniaudio are vendored in `third_party/`, so no extra
+packages are needed.
 
 ## Image-to-cells tuning
 
@@ -192,8 +196,10 @@ off the previous one. The envelope has a 2 ms linear attack followed by a linear
 decay to zero, which keeps the start and end click-free. Spaces and punctuation
 (`. , ! ? ; :`) are silent.
 
-`--audio-test` plays a 1-second 440 Hz tone at full amplitude. Pressing B in the
-dialogue demo plays one normal blip through the same path.
+Music is streamed from `.ogg` files through `Audio::playMusic()` (miniaudio +
+stb_vorbis), loops until stopped, and fades per scene as described in the story
+format above. `--audio-test` plays a 1-second 440 Hz tone at full amplitude.
+Pressing B in the dialogue demo plays one normal blip through the same path.
 
 `Audio::init()` logs the chosen backend, device name, sample rate, format, and
 channel count to stderr. Any `ma_device_init()` or `ma_device_start()` failure is
@@ -276,6 +282,9 @@ A chapter file looks like this:
     "gate": {
       "background": "assets/art/test.png",
       "grass_mask": "assets/art/test_grass_mask.png",
+      "music": "assets/audio/test_theme.ogg",
+      "music_volume": 0.4,
+      "music_fade": 1.0,
       "lines": [
         { "speaker": "Wanderer", "text": "You're late." }
       ],
@@ -309,6 +318,11 @@ Scene fields:
   root). Re-converted when the window is resized.
 - `grass_mask` — optional PNG; white = full grass. Falls back to the generated
   bottom-of-screen mask when absent.
+- `music` — optional OGG Vorbis path, resolved from the working directory. Omit
+  it to keep the current track playing; use `"stop"` or `""` to fade it out.
+  A track starts when the scene is entered and loops until changed.
+- `music_volume` — music gain from 0 to 1 (default 0.45).
+- `music_fade` — fade-in/out time in seconds (default 0.8).
 - `lines` — shown one at a time through the typewriter box. `speaker` is
   optional, and a bare string is accepted as a narrator line.
 - `choices` — drawn inside the text box after the last line. `text` and `goto`
@@ -321,6 +335,13 @@ Scene fields:
 
 A `goto` of `"scene"` stays in the current chapter; `"chapter:scene"` crosses
 chapters.
+
+Music is streamed from `.ogg` files (Vorbis) and mixed under the dialogue blips.
+The same path is not restarted when the next scene uses it, so a chapter can set
+the music once and omit it on later scenes. `music_volume` and `music_fade` can
+be tuned per scene. Missing files produce a warning in `--check-story` and the
+scene plays silently; the game still runs when no audio device exists. The
+bundled `assets/audio/test_*.ogg` files are placeholders for story authoring.
 
 Conditions in `requires` (and inside `on_enter`/choices):
 
@@ -336,8 +357,9 @@ journal is shown with J. Neither is saved to disk yet.
 
 `--check-story` validates the story without opening a window: JSON syntax,
 chapter files, duplicate scene ids, unknown `goto` targets, missing background
-or grass images, and unknown speakers. Errors print to stderr and exit non-zero;
-warnings (missing `grass_mask`, scenes without a background) do not.
+or grass images, missing music files, and unknown speakers. Errors print to
+stderr and exit non-zero; warnings (missing `grass_mask`, missing music, scenes
+without a background) do not.
 
 ## Milestones
 
@@ -356,5 +378,5 @@ warnings (missing `grass_mask`, scenes without a background) do not.
 6. **Done:** performance at high cell counts: `--grid`/`--cell-size` flags, a
    cached scene target with per-cell dirty tracking, one geometry call per
    layer, and no per-frame allocations (300x170 at 60 FPS on a laptop).
-7. **Next:** music (.ogg).
-8. Raspberry Pi and Windows builds.
+7. **Done:** looping `.ogg` music with per-scene tracks, volume and fades.
+8. **Next:** Raspberry Pi and Windows builds.

@@ -200,7 +200,7 @@ void StoryPlayer::loadGrassMask(const std::string& path) {
     }
 }
 
-void StoryPlayer::enterScene(const std::string& key) {
+void StoryPlayer::enterScene(const std::string& key, Audio& audio) {
     const StoryScene* scene = story_.find(key);
     if (scene == nullptr) {
         std::fprintf(stderr, "story: cannot enter missing scene '%s'\n",
@@ -234,6 +234,15 @@ void StoryPlayer::enterScene(const std::string& key) {
     rebuildBackground();
     if (columns_ > 0 && rows_ > 0) {
         grass_.resize(columns_, rows_);
+    }
+
+    if (scene->hasMusic) {
+        if (scene->music.empty() || scene->music == "stop") {
+            audio.stopMusic(scene->musicFadeSeconds);
+        } else {
+            audio.playMusic(scene->music, scene->musicVolume,
+                            scene->musicFadeSeconds, true);
+        }
     }
 
     ended_ = false;
@@ -326,7 +335,7 @@ void StoryPlayer::update(const InputState& input, float dtSeconds,
         fade_ -= fadeStep;
         if (fade_ <= 0.0f) {
             fade_ = 0.0f;
-            enterScene(pendingKey_);
+            enterScene(pendingKey_, audio);
             if (pendingCard_) {
                 phase_ = Phase::TitleCard;
                 phaseTimer_ = options_.titleCardSeconds;

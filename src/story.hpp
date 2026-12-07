@@ -75,6 +75,10 @@ struct StoryScene {
     std::string sourceFile; // chapter file, for diagnostics
     std::string background;
     std::string grassMask;
+    bool hasMusic = false;
+    std::string music;
+    float musicVolume = 0.45f;
+    float musicFadeSeconds = 0.8f;
     std::vector<StoryLine> lines;
     std::vector<StoryChoice> choices;
     std::vector<FlagOp> onEnterSet;

@@ -3,6 +3,9 @@
     "stairs": {
       "background": "assets/art/test.png",
       "grass_mask": "assets/art/test_grass_mask.png",
+      "music": "assets/audio/test_underground.ogg",
+      "music_volume": 0.4,
+      "music_fade": 1.0,
       "on_enter": {
         "journal": "Stone steps go down under the gate. The air tastes of iron."
       },

@@ -3,6 +3,9 @@
     "gate": {
       "background": "assets/art/test.png",
       "grass_mask": "assets/art/test_grass_mask.png",
+      "music": "assets/audio/test_theme.ogg",
+      "music_volume": 0.4,
+      "music_fade": 1.0,
       "lines": [
         {
           "speaker": "Narrator",
@@ -71,6 +74,8 @@
     "road_end": {
       "background": "assets/art/test.png",
       "grass_mask": "assets/art/test_grass_mask.png",
+      "music": "stop",
+      "music_fade": 0.8,
       "lines": [
         {
           "speaker": "Narrator",

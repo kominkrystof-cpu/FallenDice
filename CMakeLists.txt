@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(FallenDice VERSION 0.1.0 LANGUAGES CXX)
+project(FallenDice VERSION 0.1.0 LANGUAGES C CXX)
 
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
@@ -46,6 +46,7 @@ add_executable(fallendice
     src/grass_mask_tool.cpp
     src/story.cpp
     src/story_player.cpp
+    third_party/stb_vorbis.c
 )
 
 target_include_directories(fallendice PRIVATE src third_party)

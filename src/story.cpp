@@ -2,6 +2,7 @@
 
 #include "json.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -243,6 +244,31 @@ StoryScene parseScene(const std::string& key, const json& value,
     }
     if (value.contains("grass_mask") && value["grass_mask"].is_string()) {
         scene.grassMask = value["grass_mask"].get<std::string>();
+    }
+    if (value.contains("music")) {
+        if (value["music"].is_string()) {
+            scene.hasMusic = true;
+            scene.music = value["music"].get<std::string>();
+        } else {
+            diag.error(where + ".music: expected a file path or \"stop\"");
+        }
+    }
+    if (value.contains("music_volume")) {
+        if (value["music_volume"].is_number()) {
+            scene.musicVolume = std::clamp(
+                static_cast<float>(value["music_volume"].get<double>()), 0.0f,
+                1.0f);
+        } else {
+            diag.error(where + ".music_volume: expected a number from 0 to 1");
+        }
+    }
+    if (value.contains("music_fade")) {
+        if (value["music_fade"].is_number()) {
+            scene.musicFadeSeconds = std::max(
+                0.0f, static_cast<float>(value["music_fade"].get<double>()));
+        } else {
+            diag.error(where + ".music_fade: expected a number of seconds");
+        }
     }
 
     if (value.contains("lines")) {
@@ -663,6 +689,11 @@ bool Story::load(const std::string& path) {
         if (!scene.grassMask.empty() && !fileExists(scene.grassMask)) {
             diag.warn(where + ": grass_mask '" + scene.grassMask +
                       "' does not exist; using the generated mask");
+        }
+        if (scene.hasMusic && !scene.music.empty() && scene.music != "stop" &&
+            !fileExists(scene.music)) {
+            diag.warn(where + ": music '" + scene.music +
+                      "' does not exist; the scene will be silent");
         }
 
         const auto checkTarget = [&](const std::string& target,

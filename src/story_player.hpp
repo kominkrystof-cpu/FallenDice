@@ -55,7 +55,7 @@ private:
     enum class Phase { Scene, FadeOut, TitleCard, FadeIn };
 
     void requestScene(const std::string& key);
-    void enterScene(const std::string& key);
+    void enterScene(const std::string& key, Audio& audio);
     void loadBackground(const std::string& path);
     void loadGrassMask(const std::string& path);
     void rebuildBackground();
