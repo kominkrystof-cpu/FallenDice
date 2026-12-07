@@ -9,3 +9,4 @@ compile_commands.json
 *.exe
 *.pdb
 .DS_Store
+.freebuff
