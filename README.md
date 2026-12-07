@@ -71,6 +71,7 @@ cmake --build build -j
 ./build/fallendice --demo-text [png]      # hardcoded dialogue + audio demo
 ./build/fallendice --test                 # animated test pattern
 ./build/fallendice --audio-test           # 440 Hz tone for 1 second, then exit
+./build/fallendice --benchmark            # CPU + frame-time table, then exit
 ./build/fallendice assets/art/test.png    # image-to-ASCII demo
 
 # grid size: --grid COLSxROWS picks the window size from the cell size, and
@@ -143,6 +144,21 @@ buffer swap, which the compositor can throttle):
 A scene where the art holds still and only the grass animates lands between the
 last two rows. Weak GPUs (Raspberry Pi) stay smooth at smaller cell counts;
 below 60 FPS the frame time simply grows, nothing is dropped or corrupted.
+
+`./build/fallendice --benchmark` runs five of these workloads at a fixed 4x8
+cell size: 160x45 static, 160x90 with animated grass over a static background
+(no particles), 240x135 static, 300x170 static, and 300x170 with every cell
+changing. Each case runs 300 frames after 60 warm-up frames with vsync off and
+no audio, then the process exits with code 0.
+
+The benchmark writes the machine's CPU model (from `/proc/cpuinfo`) and a small
+table to stdout. Frame time covers scene generation, `Renderer::draw()`, and
+`present()`; the draw column is only the `Renderer::draw()` call. It works
+headless:
+
+```sh
+SDL_VIDEODRIVER=dummy ./build/fallendice --benchmark
+```
 
 ## Dialogue and audio tuning
 

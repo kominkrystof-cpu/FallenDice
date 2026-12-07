@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -672,6 +673,222 @@ int runAudioTest() {
     return 0;
 }
 
+void trimInPlace(std::string& text) {
+    const std::size_t first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        text.clear();
+        return;
+    }
+    const std::size_t last = text.find_last_not_of(" \t\r\n");
+    text = text.substr(first, last - first + 1);
+}
+
+std::string readCpuModel() {
+    std::ifstream file("/proc/cpuinfo");
+    std::string line;
+    std::string fallback;
+    while (std::getline(file, line)) {
+        const std::size_t colon = line.find(':');
+        if (colon == std::string::npos) {
+            continue;
+        }
+        std::string key = line.substr(0, colon);
+        std::string value = line.substr(colon + 1);
+        trimInPlace(key);
+        trimInPlace(value);
+        if (key == "model name" || key == "Model" || key == "Hardware") {
+            if (!value.empty()) {
+                return value;
+            }
+        }
+        if (key == "Processor" && fallback.empty()) {
+            fallback = value;
+        }
+    }
+    return fallback.empty() ? "unknown" : fallback;
+}
+
+void fillBenchmarkStatic(fd::CellGrid& grid) {
+    for (int y = 0; y < grid.height(); ++y) {
+        for (int x = 0; x < grid.width(); ++x) {
+            const float wave = std::sin(x * 0.16f) + std::sin(y * 0.21f) +
+                               std::sin((x + y) * 0.09f);
+            const float value = std::clamp((wave + 3.0f) / 6.0f, 0.0f, 1.0f);
+            const float hue = x * 3.5f + y * 2.5f;
+            const fd::Color bg = hsv(hue, 0.65f, 0.05f + 0.12f * value);
+            const fd::Color fg =
+                hsv(hue + 160.0f, 0.8f, 0.55f + 0.4f * value);
+            const int rampIndex =
+                std::clamp(static_cast<int>(value * 9.0f), 0, 9);
+            const std::uint32_t glyph =
+                value < 0.10f
+                    ? ' '
+                    : static_cast<unsigned char>(kGlyphRamp[rampIndex]);
+            grid.put(x, y, glyph, fg, bg);
+        }
+    }
+}
+
+void fillBenchmarkChanging(fd::CellGrid& grid, int frame) {
+    const float time = static_cast<float>(frame);
+    for (int y = 0; y < grid.height(); ++y) {
+        for (int x = 0; x < grid.width(); ++x) {
+            const float wave = std::sin(x * 0.16f + time * 1.1f) +
+                               std::sin(y * 0.21f - time * 1.4f) +
+                               std::sin((x + y) * 0.09f + time * 0.7f);
+            const float value = std::clamp((wave + 3.0f) / 6.0f, 0.0f, 1.0f);
+            const float hue = x * 3.5f + y * 2.5f + time * 30.0f;
+            const fd::Color bg = hsv(hue, 0.65f, 0.05f + 0.12f * value);
+            const fd::Color fg =
+                hsv(hue + 160.0f, 0.8f, 0.55f + 0.4f * value);
+            const int rampIndex = (x * 3 + y * 5 + frame * 7) % 10;
+            const std::uint32_t glyph =
+                static_cast<unsigned char>(kGlyphRamp[rampIndex]);
+            grid.put(x, y, glyph, fg, bg);
+        }
+    }
+}
+
+enum class BenchmarkScene {
+    Static,
+    Grass,
+    Changing,
+};
+
+struct BenchmarkCase {
+    const char* name;
+    int columns;
+    int rows;
+    BenchmarkScene scene;
+};
+
+constexpr int kBenchmarkWarmupFrames = 60;
+constexpr int kBenchmarkMeasuredFrames = 300;
+
+int runBenchmarkCase(const BenchmarkCase& benchmarkCase) {
+    auto renderer = fd::makeSdlRenderer();
+
+    fd::RendererOptions options;
+    options.title = "FallenDice - Benchmark";
+    options.cellWidth = 4;
+    options.cellHeight = 8;
+    options.windowWidth = benchmarkCase.columns * options.cellWidth;
+    options.windowHeight = benchmarkCase.rows * options.cellHeight;
+    options.vsync = false;
+
+    if (!renderer->init(options)) {
+        std::fprintf(stderr, "Benchmark: renderer init failed for %s\n",
+                     benchmarkCase.name);
+        return 1;
+    }
+
+    const int columns = renderer->gridWidth();
+    const int rows = renderer->gridHeight();
+    if (columns != benchmarkCase.columns || rows != benchmarkCase.rows) {
+        std::fprintf(stderr,
+                     "Benchmark: expected %dx%d cells, got %dx%d for %s\n",
+                     benchmarkCase.columns, benchmarkCase.rows, columns, rows,
+                     benchmarkCase.name);
+        renderer->shutdown();
+        return 1;
+    }
+
+    fd::CellGrid grid(columns, rows);
+    fd::CellGrid background(columns, rows);
+    fd::GrassLayer grass;
+
+    if (benchmarkCase.scene == BenchmarkScene::Static) {
+        fillBenchmarkStatic(grid);
+    } else if (benchmarkCase.scene == BenchmarkScene::Grass) {
+        fillBenchmarkStatic(background);
+        fd::GrassLayerOptions grassOptions = defaultGrassOptions(
+            static_cast<float>(options.cellHeight) /
+            static_cast<float>(options.cellWidth));
+        grassOptions.updateRate = 0.0f;
+        grass.configure(grassOptions);
+        grass.resize(columns, rows);
+    }
+
+    constexpr float kSceneDt = 1.0f / 60.0f;
+    double frameSumMs = 0.0;
+    double drawSumMs = 0.0;
+    double frameWorstMs = 0.0;
+    double drawWorstMs = 0.0;
+
+    using Clock = std::chrono::steady_clock;
+    for (int frame = 0; frame < kBenchmarkWarmupFrames + kBenchmarkMeasuredFrames;
+         ++frame) {
+        const Clock::time_point frameStart = Clock::now();
+
+        switch (benchmarkCase.scene) {
+        case BenchmarkScene::Static:
+            break;
+        case BenchmarkScene::Grass:
+            grid = background;
+            grass.update(kSceneDt);
+            grass.draw(grid);
+            break;
+        case BenchmarkScene::Changing:
+            fillBenchmarkChanging(grid, frame);
+            break;
+        }
+
+        const Clock::time_point drawStart = Clock::now();
+        renderer->draw(grid);
+        const Clock::time_point drawEnd = Clock::now();
+        renderer->present();
+        const Clock::time_point frameEnd = Clock::now();
+
+        if (frame >= kBenchmarkWarmupFrames) {
+            const double frameMs =
+                std::chrono::duration<double, std::milli>(frameEnd - frameStart)
+                    .count();
+            const double drawMs =
+                std::chrono::duration<double, std::milli>(drawEnd - drawStart)
+                    .count();
+            frameSumMs += frameMs;
+            drawSumMs += drawMs;
+            frameWorstMs = std::max(frameWorstMs, frameMs);
+            drawWorstMs = std::max(drawWorstMs, drawMs);
+        }
+    }
+
+    renderer->shutdown();
+
+    std::printf("%-26s %10.3f %10.3f %10.3f %10.3f\n", benchmarkCase.name,
+                frameSumMs / static_cast<double>(kBenchmarkMeasuredFrames),
+                frameWorstMs,
+                drawSumMs / static_cast<double>(kBenchmarkMeasuredFrames),
+                drawWorstMs);
+    std::fflush(stdout);
+    return 0;
+}
+
+int runBenchmark() {
+    const BenchmarkCase cases[] = {
+        {"160x45 static", 160, 45, BenchmarkScene::Static},
+        {"160x90 grass", 160, 90, BenchmarkScene::Grass},
+        {"240x135 static", 240, 135, BenchmarkScene::Static},
+        {"300x170 static", 300, 170, BenchmarkScene::Static},
+        {"300x170 changing", 300, 170, BenchmarkScene::Changing},
+    };
+
+    std::printf("FallenDice benchmark\n");
+    std::printf("CPU: %s\n", readCpuModel().c_str());
+    std::printf("%d frames after %d warm-up, vsync off, no audio\n\n",
+                kBenchmarkMeasuredFrames, kBenchmarkWarmupFrames);
+    std::printf("%-26s %10s %10s %10s %10s\n", "case", "avg frame",
+                "worst frame", "avg draw", "worst draw");
+    std::printf("%-26s %10s %10s %10s %10s\n", "", "ms", "ms", "ms", "ms");
+
+    for (const BenchmarkCase& benchmarkCase : cases) {
+        if (runBenchmarkCase(benchmarkCase) != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -711,6 +928,9 @@ int main(int argc, char** argv) {
         const std::string_view argument = args[1];
         if (argument == "--audio-test") {
             return runAudioTest();
+        }
+        if (argument == "--benchmark") {
+            return runBenchmark();
         }
         if (argument == "--check-story") {
             return runCheckStory(args.size() > 2 ? args[2]
